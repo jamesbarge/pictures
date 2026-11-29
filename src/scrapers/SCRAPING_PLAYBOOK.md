@@ -9,6 +9,15 @@ Update this playbook whenever you:
 - Add a new scraper command or runner
 - Discover a recurring site-specific failure mode
 
+## Scrape v2: fetch tiers, runner, horizon, Claude review (2026-11-05)
+- **Fetch tiers** (`src/scrapers/fetch/tiered-fetch.ts`): `BaseScraper.fetchUrl` tries a direct fetch first and escalates to **Firecrawl** (`/v2/scrape`, `formats: ["rawHtml"]`, `proxy: "auto"`, GB) only on a bot block: 403/429/503, `cf-mitigated: challenge`, or a Cloudflare interstitial `<title>`. JSON endpoints come back wrapped in Chromium's `<pre>`; `unwrapRenderedJson` strips it. Never request Firecrawl's LLM formats (json/summary/extract); the no-hosted-LLM rule applies. Without `FIRECRAWL_API_KEY`, or once `SCRAPE_FIRECRAWL_MAX_PAGES` (default 300) is spent, the original `HTTP <status>` error is thrown unchanged, so Close-Up's challenge classification and the deferred challenge retry behave as before. Scrapers that call `fetch` directly (chains, Lexi, Castle, Coldharbour, JW3, Genesis, Peckhamplex, Cinema Museum) do not escalate; none of them were blocked as of 2026-11-05.
+- **Browserbase** (`createRemoteBrowserPage` in `utils/browser.ts`): a hosted Chromium on a GB residential proxy, attached with `chromium.connectOverCDP`, so there is no SDK. BFI uses it once, after all local persistent-profile attempts end in `BlockedByCloudflareError`. Needs `BROWSERBASE_API_KEY` and `BROWSERBASE_PROJECT_ID`; capped by `SCRAPE_BROWSERBASE_MAX_SESSIONS` (default 10).
+- **Paid-proxy policy changed**: the older "Do NOT add a paid proxy" notes below (Close-Up, BFI) predate this and are superseded. The free paths still run first, every time.
+- **Recording**: `scraper_runs.metadata.fetchTiers` counts requests per tier for each venue run, and `proxyUsed` is true when a paid tier served any of them. The run summary has `paidUsage`.
+- **Runner** (`src/lib/jobs/scrape-all.ts`): the independents pool (concurrency `SCRAPE_CONCURRENCY`, default 8) and the chains pool (3) start together, so independents never wait behind chains. `DB_POOL_MAX` must exceed 11; use 12.
+- **Horizon** (`src/lib/scrape-horizon.ts`): the unified run reports active cinemas whose furthest upcoming screening is under 30 days away. Measured 2026-11-05: The Nickel (64 rows, API ignores paging) and Coldharbour Blue (17 events, 1 page) publish short, and neither is a scraper cap. `/scrape` has Claude Code check each short independent's site to classify it as publishes-short or scraper-short.
+- **Claude review**: `npm run enrich:gaps` writes `tmp/enrichment-gaps.json` (screening-weighted coverage and unmatched `film` rows with TMDB candidates). Claude Code writes `tmp/enrichment-decisions.json`; `npm run enrich:apply` dry-runs and applies it. Approved decisions accumulate in `data/enrichment/manual-decisions.json`, and every run re-applies them ("decisions" phase) so merges undone by a re-scrape are redone.
+
 ## Shared Rules
 - **Resume is not necessarily a one-venue retry**: after a failed scrape phase, only completed scraper entries can be skipped. Checkpointed L-CUT/cleanup/audit phases are honored only as a contiguous prefix of completed phases; if scrape did not complete, these downstream phases rerun. The September 9 checkpoint records L-CUT/cleanup/audit but not scrape, so `--resume` does not mean "only Close-Up runs." Checkpoint age/argument validation can instead trigger a full run. Inspect the checkpoint and startup messages before choosing a retry; do not retry a known source block merely to make the run green.
 - **Scrape diff is a comparison, not a mutation ledger** (2026-09-10): `scrape-diff.ts` compares trimmed/lowercased film titles plus UTC instants within the next 30 days. Its unmatched incoming/existing rows do not prove inserts, cancellations or deletions. Raw scraper titles can differ from enriched DB titles, including unsafe sequel matches; inspect identities before drawing conclusions. `scraped_at` means last refresh, not creation. The `RECENTLY_REFRESHED_NOT_MATCHED` warning replaces the misleading `RECENTLY_ADDED_THEN_REMOVED`; null refresh timestamps are unknown, not recent. Legacy result fields `added`/`removed` remain comparison-only. Empty-capture blocking and matching behavior are unchanged.
@@ -90,7 +99,7 @@ Rules:
 | David Lean (`cinemas/david-lean.ts`) | `david-lean-cinema` | `david-lean-{eventId}` | TicketSolve event id (since 2026-10-04; before that `david-lean-{titleSlug≤30}-{ISO}`, derived) |
 | Riverside (`cinemas/riverside-v2.ts`) | `riverside-studios` | `riverside-{event.id}-{perf.timestamp}` | event id + perf timestamp |
 | Ibraaz (`cinemas/ibraaz.ts`) | `ibraaz` | `ibraaz-{slug}-{ISO}` | derived; slug from the event page's canonical URL, percent-decoded so it matches the raw-Unicode listing link |
-| L-CUT gap-fill (`scripts/lcut-gapfill.ts`) | multiple (real venues, incl. `the-arzner`, `horse-hospital`, `good-shepherd-studios`, `project-loop`, `deptford-cinema`, `metroland-studios`, `set-social-peckham`) | `lcut-{lcutMongoId}` | L-CUT API film id (`https://lcutlondon.com/api/films/date/DD-MM-YYYY?page=N`) |
+| L-CUT gap-fill (`scripts/lcut-gapfill.ts`) | multiple (real venues, incl. `horse-hospital`, `good-shepherd-studios`, `project-loop`, `deptford-cinema`, `metroland-studios`, `set-social-peckham`) | `lcut-{lcutMongoId}` | L-CUT API film id (`https://lcutlondon.com/api/films/date/DD-MM-YYYY?page=N`) |
 
 ### Phantom reconcile (`src/scripts/reconcile-phantom-screenings.ts`)
 
@@ -800,9 +809,10 @@ Use this format when recording cinema-specific quirks:
   missing vs L-CUT is a scraper-regression signal (warn-level Telegram). Auto-inserting
   scraped venues would mask the regression, so we don't. The split is derived at runtime from
   the scraper registry (`getScrapedCinemaIds`), so a venue auto-reclassifies when it gains a
-  scraper. Source-only set as of 2026-10-04 (7 venues): `the-arzner`, `horse-hospital`,
+  scraper. Source-only set as of 2026-11-29 (6 venues): `horse-hospital`,
   `good-shepherd-studios`, `project-loop`, `deptford-cinema`, `metroland-studios`,
-  `set-social-peckham`. `ibraaz` left the set on 2026-10-04 when it gained `cinemas/ibraaz.ts`.
+  `set-social-peckham`. `ibraaz` left the set on 2026-10-04 (`cinemas/ibraaz.ts`) and
+  `the-arzner` on 2026-11-29 (`cinemas/arzner.ts`).
 
 #### Adding a venue to the gap-fill (no scraper) — the 2-file recipe
 Worked example: the four venues added 2026-08-09. Nothing else is needed; there is no
@@ -1062,6 +1072,23 @@ because L-CUT carried none of its screenings.
   new venue's ids from the `circuit-id`/`site-id` headers on any `/graphql` request it makes.
 - **NOT INDY**: Phoenix Cinema (East Finchley) is an ASP.NET `.dll` system
   (`PhoenixCinemaLondon.dll`), despite an old comment claiming otherwise — see cinemas/phoenix.ts.
+
+### The Arzner (`cinemas/arzner.ts`, 2026-11-29, replaces its L-CUT feed)
+- **Platform**: Savoy Systems MODERN JSON (`TheArzner.dll`). One request to
+  `/TheArzner.dll/Home`, shared `parseSavoyEvents`, Cheerio wave. Same shape as Phoenix.
+- **Why**: on 2026-11-29 a spot check found L-CUT missing 2 of 5 shows on 10 Dec, and L-CUT
+  had *Big Girls Don't Cry* in a 2 Dec slot the venue lists as *La bola negra*. The blob held
+  42 events / 122 performances vs L-CUT's 64 rows.
+- **sourceId**: `the-arzner-{event.ID}-{perf.ID}` (Lexi shape). Booking URL: `perf.URL`
+  resolved against `/TheArzner.dll/`.
+- **`TypeDescription` is a strand** ("Best of 2026", "Super-Homo", "Merry Queermas"), not a
+  film flag, so every event is kept and the pipeline classifies non-films.
+- **Strand prefixes** with a year or 4+ words ("Best of 2026: ", "The Staff's Favourite Film of
+  2026: ", "World AIDS Day Preview: ") are in `prefixesToStrip` in
+  `.claude/data-check-learnings.json`. Short ones ("Super-Homo:", "Lights, Camera, Coffee:")
+  fall to the generic colon rule. Next year's "Best of 2027: " needs adding.
+- **Old L-CUT rows** (`lcut-*`) were left behind at times where the first-party film resolved
+  differently; remove them with `reconcile:plan`/`reconcile:apply -- the-arzner` after a scrape.
 
 ### Phoenix Cinema (`cinemas/phoenix.ts`, rewritten 2026-10-04 onto `platforms/savoy.ts`)
 - **Platform**: Savoy Systems MODERN JSON template (`PhoenixCinemaLondon.dll`). `/whats-on/`

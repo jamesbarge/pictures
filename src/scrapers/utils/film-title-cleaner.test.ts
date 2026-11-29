@@ -969,6 +969,10 @@ describe("2026-10-04 unmatched-coverage decorations", () => {
       "Humpty Dumpty X - PART 1",
       "Dune: Part Two",
       "Kill Bill: Vol. 2",
+      // Manzor's 1989 film; the Nickel lists it as "DIAL CODE: SANTA CLAUSE".
+      // The short-prefix colon rule cut it to "SANTA CLAUSE" and it matched
+      // The Santa Clause (1994) on 2026-11-29.
+      "DIAL CODE: SANTA CLAUSE",
       "Harry Potter and the Deathly Hallows: Part 2",
       "Part 2",
       "Toy Story 5 (Pt1)",

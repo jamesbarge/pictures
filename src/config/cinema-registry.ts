@@ -645,7 +645,6 @@ const INDEPENDENT_CINEMAS: CinemaDefinition[] = [
     bookingUrl: "https://ibraaz.org/whats-on",
   },
 
-  // Venues sourced via the L-CUT gap-fill (scripts/lcut-gapfill.ts)
   {
     id: "the-arzner",
     name: "The Arzner",
@@ -655,15 +654,17 @@ const INDEPENDENT_CINEMAS: CinemaDefinition[] = [
     coordinates: { lat: 51.4979, lng: -0.0813 },
     screens: 1,
     chain: null,
-    scraperType: "api",
-    scraperModule: "external/lcut-gapfill",
-    scraperFactory: "lcutGapfill",
+    scraperType: "cheerio",
+    scraperModule: "cinemas/arzner",
+    scraperFactory: "createArznerScraper",
     active: true,
     features: ["bar", "community", "accessible"],
     programmingFocus: ["lgbtqia", "arthouse", "repertory", "events"],
     description: "London's LGBTQ+ cinema and bar in Bermondsey Square, named after director Dorothy Arzner.",
     bookingUrl: "https://thearzner.com/TheArzner.dll/Home",
   },
+
+  // Venues sourced via the L-CUT gap-fill (scripts/lcut-gapfill.ts)
   {
     id: "horse-hospital",
     name: "The Horse Hospital",
