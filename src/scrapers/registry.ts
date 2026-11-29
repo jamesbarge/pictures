@@ -62,6 +62,7 @@ import { createDavidLeanScraper } from "@/scrapers/cinemas/david-lean";
 import { createRiversideScraperV2 } from "@/scrapers/cinemas/riverside-v2";
 import { createChiswickScraper } from "@/scrapers/cinemas/chiswick";
 import { createIbraazScraper } from "@/scrapers/cinemas/ibraaz";
+import { createArznerScraper } from "@/scrapers/cinemas/arzner";
 
 export type ScraperWave = "chain" | "playwright" | "cheerio" | "enrichment";
 
@@ -396,6 +397,17 @@ const CHEERIO_ENTRIES: ScraperRegistryEntry[] = [
       type: "single",
       venue: getVenueFromRegistry("ibraaz"),
       createScraper: () => createIbraazScraper(),
+    }),
+  },
+  {
+    taskId: "scraper-arzner",
+    cliAliases: ["the-arzner"],
+    type: "single",
+    wave: "cheerio",
+    buildConfig: (): SingleVenueConfig => ({
+      type: "single",
+      venue: getVenueFromRegistry("the-arzner"),
+      createScraper: () => createArznerScraper(),
     }),
   },
 ];

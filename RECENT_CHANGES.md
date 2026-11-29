@@ -1,3 +1,28 @@
+## 2026-11-29: Spot-check fixes: Arzner scraper, Dial Code Santa Claus, stale rows removed
+**PR**: #861 | **Files**: `src/scrapers/cinemas/arzner.ts`, `src/scrapers/cinemas/arzner.test.ts`, `src/scrapers/registry.ts`, `src/scrapers/task-registry.ts`, `src/config/cinema-registry.ts`, `src/scrapers/utils/film-title-cleaner.ts`, `scripts/lcut-gapfill.test.ts`, `.claude/data-check-learnings.json`, `src/scrapers/SCRAPING_PLAYBOOK.md`
+- 30 venue-day spot checks against the cinemas' own sites: 92 of 93 screenings correct. Found 1 stale row, 1 wrong film and 2 missing Arzner shows.
+- The Arzner gets a first-party Savoy scraper in place of its L-CUT feed: 119 screenings vs L-CUT's 64. Its strand prefixes ("Best of 2026: " etc.) were added to the learned `prefixesToStrip`.
+- "DIAL CODE: SANTA CLAUSE" keeps its prefix. The short colon rule had cut it to "SANTA CLAUSE", which matched The Santa Clause (1994). It is now matched to TMDB 46959.
+- Removed 130 stale upcoming rows across 32 venues with reviewed `reconcile:apply` runs, plus 14 superseded L-CUT rows at The Arzner. Stale-in-horizon rows: 137 → 8.
+
+---
+## 2026-11-29: Full re-scrape, sold-out PCC shows, decisions re-applied after cleanup
+**PR**: #861 | **Files**: `src/scrapers/cinemas/prince-charles.ts`, `src/scrapers/cinemas/prince-charles-sold-out.test.ts`, `src/scripts/run-scrape-and-enrich.ts`, `src/lib/scrape-run-summary.ts`, `scripts/lcut-gapfill.ts`, `scripts/lcut-gapfill.test.ts`, `data/enrichment/manual-decisions.json`
+- First full `/scrape` since 5 Nov, run from this branch on a new machine. Upcoming screenings rose from 3,651 to 9,320, and the next 30 days from 2,881 to 7,701. All 31 scrapers succeeded.
+- Prince Charles sold-out showtimes have no booking `href` any more, so they were dropped. They are now kept, marked `sold_out`, and linked to the film page (17 shows restored).
+- Saved decisions now get a second pass after `cleanup:upcoming`. Its title pass rewrites titles such as "Encore 2026-27: Manon" → "2026-27: Manon" after the first pass has already run, so those rows were never matched.
+- The L-CUT map uses "Ibraaz London", the label L-CUT actually lists.
+- The Claude Code review matched 58 films and reclassified 25 non-films. TMDB coverage of upcoming film screenings went from 94.1% to 98.2%, and posters from 98.1% to 99.1%.
+
+---
+## 2026-11-05: Scrape v2 — tiered fetch, indies-first runner, Claude Code review
+**PR**: #861 | **Files**: `src/scrapers/fetch/tiered-fetch.ts`, `src/scrapers/base.ts`, `src/scrapers/utils/browser.ts`, `src/scrapers/cinemas/bfi.ts`, `src/lib/jobs/scrape-all.ts`, `src/scripts/run-scrape-and-enrich.ts`, `src/lib/scrape-horizon.ts`, `scripts/enrichment-gaps.ts`, `.claude/commands/scrape.md`, `.gitignore`
+- Blocked pages escalate from a direct fetch to Firecrawl (GB proxy), and BFI to a Browserbase browser. Both tiers fail soft without keys and are budget-capped. Usage is recorded in `scraper_runs.metadata.fetchTiers`.
+- Independents (8 at once) and chains (3) run as parallel pools, so independents never wait behind chains.
+- `/scrape` adds a horizon check (≥30 days), poster and rematch passes, and a Claude Code review of `tmp/enrichment-gaps.json`. Approved decisions persist in `data/enrichment/manual-decisions.json` and are re-applied every run.
+- `/scrape`, the rules and the TMDB blocklist are versioned again. A fresh clone had lost them because `.claude/` was gitignored.
+
+---
 ## 2026-11-05: Favicon, and the P mark in the collapsed top bar
 **PR**: #862 | **Files**: `frontend/src/app.html`, `frontend/static/{favicon.ico,favicon-32.png,icon-192.png,icon-512.png,apple-touch-icon.png}`, `frontend/src/lib/components/layout/TopBar.svelte`
 - The site has a favicon: the hand-drawn P with a red dot, in .ico, PNG and Apple touch sizes. The 16/32 px sizes are cropped tighter and contrast-boosted so they stay legible.

@@ -76,7 +76,8 @@ export const VENUE_MAP: Record<string, string[]> = {
   "good shepherd studios": ["good-shepherd-studios"],
   "project loop": ["project-loop"],
   "deptford cinema": ["deptford-cinema"],
-  "ibraaz": ["ibraaz"],
+  // L-CUT labels it "Ibraaz London" (first seen 2026-11-29).
+  "ibraaz london": ["ibraaz"],
   "metroland studios": ["metroland-studios"],
   // L-CUT spells it "Set Social"; the venue's own styling is "SET Social".
   "set social": ["set-social-peckham"],

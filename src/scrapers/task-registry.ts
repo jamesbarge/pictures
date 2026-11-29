@@ -45,6 +45,7 @@ const INDEPENDENT_TASK_MAP: Record<string, string> = {
   "bertha-dochouse": "scraper-bertha-dochouse",
   "cinema-museum": "scraper-cinema-museum",
   "ibraaz": "scraper-ibraaz",
+  "the-arzner": "scraper-arzner",
 };
 
 /** Resolve a cinema ID to its the cloud orchestrator task ID, or `null` if unmapped. */
