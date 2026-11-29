@@ -1,3 +1,11 @@
+## 2026-11-29: Spot-check fixes: Arzner scraper, Dial Code Santa Claus, stale rows removed
+**PR**: #861 | **Files**: `src/scrapers/cinemas/arzner.ts`, `src/scrapers/cinemas/arzner.test.ts`, `src/scrapers/registry.ts`, `src/scrapers/task-registry.ts`, `src/config/cinema-registry.ts`, `src/scrapers/utils/film-title-cleaner.ts`, `scripts/lcut-gapfill.test.ts`, `.claude/data-check-learnings.json`, `src/scrapers/SCRAPING_PLAYBOOK.md`
+- 30 venue-day spot checks against the cinemas' own sites: 92 of 93 screenings correct. Found 1 stale row, 1 wrong film and 2 missing Arzner shows.
+- The Arzner gets a first-party Savoy scraper in place of its L-CUT feed: 119 screenings vs L-CUT's 64. Its strand prefixes ("Best of 2026: " etc.) were added to the learned `prefixesToStrip`.
+- "DIAL CODE: SANTA CLAUSE" keeps its prefix. The short colon rule had cut it to "SANTA CLAUSE", which matched The Santa Clause (1994). It is now matched to TMDB 46959.
+- Removed 130 stale upcoming rows across 32 venues with reviewed `reconcile:apply` runs, plus 14 superseded L-CUT rows at The Arzner. Stale-in-horizon rows: 137 → 8.
+
+---
 ## 2026-11-29: Full re-scrape, sold-out PCC shows, decisions re-applied after cleanup
 **PR**: #861 | **Files**: `src/scrapers/cinemas/prince-charles.ts`, `src/scrapers/cinemas/prince-charles-sold-out.test.ts`, `src/scripts/run-scrape-and-enrich.ts`, `src/lib/scrape-run-summary.ts`, `scripts/lcut-gapfill.ts`, `scripts/lcut-gapfill.test.ts`, `data/enrichment/manual-decisions.json`
 - First full `/scrape` since 5 Nov, run from this branch on a new machine. Upcoming screenings rose from 3,651 to 9,320, and the next 30 days from 2,881 to 7,701. All 31 scrapers succeeded.

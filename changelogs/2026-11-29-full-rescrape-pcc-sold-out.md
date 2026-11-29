@@ -36,3 +36,24 @@
 - **Stale PCC rows.** About 56 future PCC rows weren't re-seen today. They need a reviewed reconcile pass (`npm run reconcile:plan`).
 - **Barbican.** The LIAF titles keep their prefix and lose their tail, and a Young Barbican event isn't on the cinema listing.
 - **Firecrawl Hobby rate limit.** It is 11 requests a minute. Close-Up lost its last 3 days to an HTTP 429.
+
+## Follow-up: 30 spot checks and fixes (same day)
+- **Spot checks.** 30 venue-days in total (20 independents, 10 chain venues), each compared both ways with the venue's own listings or the API its site calls.
+  - Result: 92 of 93 screenings correct.
+  - Booking IDs matched exactly wherever the venue exposes them.
+  - `api.pictures.london` serves the refreshed rows.
+- **Wrong film at the Nickel.** "DIAL CODE: SANTA CLAUSE" (René Manzor, 1989) was being cut to "SANTA CLAUSE" by the generic short-prefix colon rule in `film-title-cleaner.ts`, so it matched The Santa Clause (1994).
+  - `dial code` is added to the colon-title allowlist, with a test that fails without the fix.
+  - A Nickel re-scrape re-pointed both screenings by source id.
+  - They are now matched to TMDB 46959 via `enrich:apply`, and the decision is persisted.
+- **The Arzner first-party scraper** (`cinemas/arzner.ts`) runs on the shared Savoy modern-JSON parser.
+  - sourceId: `the-arzner-{event.ID}-{perf.ID}`.
+  - The registry moves the venue to the Cheerio wave, so L-CUT treats it as report-only. The source-only set is now 6.
+  - The live run found 119 screenings; the L-CUT feed had 64.
+  - Strand prefixes went into `prefixesToStrip` so those films match TMDB.
+  - The 14 superseded `lcut-*` rows were deleted by exact source id after review, and a re-scrape left 0 duplicate times and 0 stale rows.
+- **Stale rows** (scraped earlier but absent from today's scrapes). There were 137 across 33 venues.
+  - After a fresh all-venue scrape, `reconcile:plan` was reviewed per venue (6 PCC rows were checked against the live page) and `reconcile:apply` run for 31 venues, removing 116 rows.
+  - With the 14 Arzner rows, 130 stale rows were removed in total.
+  - **BFI excluded.** The second BFI scrape was Cloudflare-blocked, and the Browserbase fallback returned HTTP 402 because the account is on the free plan. The pipeline's LARGE_DROP guard correctly refused the PDF-only result.
+  - **8 rows remain:** 5 at BFI, plus 3 at ArtHouse that were re-timed between today's two scrapes.
