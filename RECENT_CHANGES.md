@@ -23,6 +23,12 @@
 - `/scrape`, the rules and the TMDB blocklist are versioned again. A fresh clone had lost them because `.claude/` was gitignored.
 
 ---
+## 2026-11-05: Favicon, and the P mark in the collapsed top bar
+**PR**: #862 | **Files**: `frontend/src/app.html`, `frontend/static/{favicon.ico,favicon-32.png,icon-192.png,icon-512.png,apple-touch-icon.png}`, `frontend/src/lib/components/layout/TopBar.svelte`
+- The site has a favicon: the hand-drawn P with a red dot, in .ico, PNG and Apple touch sizes. The 16/32 px sizes are cropped tighter and contrast-boosted so they stay legible.
+- On desktop with the sidebar collapsed, the P is the top bar's first cell. On the homepage the bar now starts at the TODAY box's left edge. Phones are unchanged.
+
+---
 ## 2026-10-25: Remove the homepage STARTING SOON strip
 **PR**: #845 | **Files**: `frontend/src/routes/+page.svelte`, `frontend/src/lib/components/calendar/FigmaTextDay.svelte`, `frontend/src/lib/analytics/posthog.ts`, `frontend/test-all.spec.ts`, `frontend/tests/mobile.spec.ts`
 - The homepage opens on the first day of poster cards again. The STARTING SOON strip from #762 is gone, with its once-a-minute clock and `.soon` CSS.
