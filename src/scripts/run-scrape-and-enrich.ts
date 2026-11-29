@@ -446,6 +446,18 @@ async function main(): Promise<void> {
         return { ok };
       }),
     );
+    // Second pass: cleanup's title pass rewrites some titles after the scrape
+    // (e.g. "Encore 2026-27: Manon" -> "2026-27: Manon"), so rows only reach
+    // their approved title after the first pass ran. Idempotent and ~10s, so
+    // it is neither checkpointed nor skipped on --resume (like the sleeper).
+    phases.push(
+      await runPhase("decisions-post", "Re-apply approved decisions (post-cleanup titles)", async () => {
+        const n = decisionsCount();
+        if (n === 0) return { ok: true, detail: "none recorded yet" };
+        const ok = await runNpmScript("enrich:apply", [`--file=${DECISIONS_FILE}`, "--execute"]);
+        return { ok, detail: `${n} decision(s)` };
+      }),
+    );
     phases.push(
       await runOrSkipPhase("audit", "Audit films (validation pass)", async () => {
         // Opt-in gate (mirrors the SCRAPE_REMATCH_SWEEP pattern): with

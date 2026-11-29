@@ -33,6 +33,7 @@ export type PhaseId =
   | "audit"
   | "rematch"
   | "decisions"
+  | "decisions-post"
   | "posters"
   | "sleeper"
   | "health"

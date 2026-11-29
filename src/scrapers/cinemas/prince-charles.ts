@@ -56,8 +56,11 @@ export class PrinceCharlesScraper extends BaseScraper {
     const screenings: RawScreening[] = [];
 
     // Get film title
-    const title = $film.find(".liveeventtitle").first().text().trim();
+    const $titleLink = $film.find(".liveeventtitle").first();
+    const title = $titleLink.text().trim();
     if (!title) return screenings;
+    // Sold-out showtimes carry no booking href, so they link to the film page.
+    const filmUrl = $titleLink.attr("href");
 
     // Extract metadata (director, year) from film description
     // PCC often has film info in .synopsis or the film block text
@@ -85,7 +88,7 @@ export class PrinceCharlesScraper extends BaseScraper {
         currentDate = parseScreeningDate(dateText);
       } else if (tagName === "li" && currentDate) {
         // Showtime entry
-        const screening = this.parseShowtimeLi($el, title, currentDate, defaultFormat, metadata);
+        const screening = this.parseShowtimeLi($el, title, currentDate, defaultFormat, metadata, filmUrl);
         if (screening) {
           screenings.push(screening);
         }
@@ -100,19 +103,21 @@ export class PrinceCharlesScraper extends BaseScraper {
     filmTitle: string,
     date: Date,
     defaultFormat?: string,
-    metadata?: { director?: string; year?: number }
+    metadata?: { director?: string; year?: number },
+    filmUrl?: string
   ): RawScreening | null {
     // Get the booking link (could be film_book_button or soldfilm_book_button)
     const $bookLink = $li.find("a.film_book_button, a.soldfilm_book_button").first();
-    let bookingUrl = $bookLink.attr("href");
-
-    // Skip if no booking URL at all
-    if (!bookingUrl) {
-      return null;
-    }
 
     // Check if sold out (has class soldfilm_book_button)
     const isSoldOut = $bookLink.hasClass("soldfilm_book_button");
+
+    // Sold-out anchors have no href (seen 2026-11-29); keep the screening and
+    // link to the film page. Anything else without a booking URL is skipped.
+    let bookingUrl = $bookLink.attr("href") || (isSoldOut ? filmUrl : undefined);
+    if (!bookingUrl) {
+      return null;
+    }
 
     // Ensure booking URL is absolute
     if (!bookingUrl.startsWith("http")) {

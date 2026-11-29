@@ -227,7 +227,7 @@ describe("registry ↔ VENUE_MAP integration (guards cinema-id drift)", () => {
     ["Coldharbour Blue", "coldharbour-blue"],
     ["Peckhamplex", "peckhamplex"],
     ["BFI IMAX", "bfi-imax"],
-    ["Ibraaz", "ibraaz"],
+    ["Ibraaz London", "ibraaz"], // L-CUT label as captured 2026-11-29
   ])("recognizes captured L-CUT name %s as report-only %s", (name, id) => {
     expect(VENUE_MAP[normalizeVenueName(name)]).toEqual([id]);
     expect(getCinemaById(id)?.active).toBe(true);

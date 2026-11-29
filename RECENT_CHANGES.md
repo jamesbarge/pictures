@@ -1,3 +1,12 @@
+## 2026-11-29: Full re-scrape, sold-out PCC shows, decisions re-applied after cleanup
+**PR**: #861 | **Files**: `src/scrapers/cinemas/prince-charles.ts`, `src/scrapers/cinemas/prince-charles-sold-out.test.ts`, `src/scripts/run-scrape-and-enrich.ts`, `src/lib/scrape-run-summary.ts`, `scripts/lcut-gapfill.ts`, `scripts/lcut-gapfill.test.ts`, `data/enrichment/manual-decisions.json`
+- First full `/scrape` since 5 Nov, run from this branch on a new machine. Upcoming screenings rose from 3,651 to 9,320, and the next 30 days from 2,881 to 7,701. All 31 scrapers succeeded.
+- Prince Charles sold-out showtimes have no booking `href` any more, so they were dropped. They are now kept, marked `sold_out`, and linked to the film page (17 shows restored).
+- Saved decisions now get a second pass after `cleanup:upcoming`. Its title pass rewrites titles such as "Encore 2026-27: Manon" → "2026-27: Manon" after the first pass has already run, so those rows were never matched.
+- The L-CUT map uses "Ibraaz London", the label L-CUT actually lists.
+- The Claude Code review matched 58 films and reclassified 25 non-films. TMDB coverage of upcoming film screenings went from 94.1% to 98.2%, and posters from 98.1% to 99.1%.
+
+---
 ## 2026-11-05: Scrape v2 — tiered fetch, indies-first runner, Claude Code review
 **PR**: #861 | **Files**: `src/scrapers/fetch/tiered-fetch.ts`, `src/scrapers/base.ts`, `src/scrapers/utils/browser.ts`, `src/scrapers/cinemas/bfi.ts`, `src/lib/jobs/scrape-all.ts`, `src/scripts/run-scrape-and-enrich.ts`, `src/lib/scrape-horizon.ts`, `scripts/enrichment-gaps.ts`, `.claude/commands/scrape.md`, `.gitignore`
 - Blocked pages escalate from a direct fetch to Firecrawl (GB proxy), and BFI to a Browserbase browser. Both tiers fail soft without keys and are budget-capped. Usage is recorded in `scraper_runs.metadata.fetchTiers`.
