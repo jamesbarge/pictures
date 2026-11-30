@@ -1,6 +1,6 @@
 # Scrape v2 review fixes: pool sizing, BFI time budget, narrower Firecrawl escalation
 
-**PR**: #TBD
+**PR**: #880
 **Date**: 2026-11-30
 
 ## Changes
