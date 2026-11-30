@@ -45,6 +45,7 @@ import { loadBFIScreenings, getBFIVenueKey } from "../bfi-pdf";
 import { buildBfiSourceId } from "../bfi-pdf/bfi-source-id";
 import { type SearchRow, parseSearchResultsArray } from "./bfi-parse";
 import { ukLocalToUTC } from "../utils/date-parser";
+import { VENUE_TIMEOUT_MS } from "../constants";
 import * as os from "os";
 import * as path from "path";
 import * as fs from "fs/promises";
@@ -120,6 +121,37 @@ const MAX_SEARCH_ATTEMPTS = 3;
  *  Length is the retry count, not the attempt count — keep it = MAX-1. */
 const RETRY_BACKOFF_MS = [10_000, 30_000];
 
+/**
+ * Time budget for the browser path, inside the per-venue wall-clock cap.
+ *
+ * The cap covers scrape + pipeline, and the PDF fallback runs after the browser
+ * path, so the browser path must stop early enough to leave room for both.
+ * A clean Southbank run took 222s end to end on 2026-11-29 (~150s of it in the
+ * pipeline). Worst case per step: 90s goto + 60s Cloudflare wait + extraction;
+ * Browserbase adds up to 30s to create the session.
+ */
+const PDF_AND_PIPELINE_RESERVE_MS = 180_000;
+/** BFI's health check (context launch + 30s goto + 15s Cloudflare wait) runs inside the same cap. */
+const HEALTHCHECK_MARGIN_MS = 60_000;
+const LOCAL_ATTEMPT_WORST_MS = 90_000 + CLOUDFLARE_WAIT_SECONDS * 1000 + 5_000;
+const REMOTE_ATTEMPT_WORST_MS = 30_000 + LOCAL_ATTEMPT_WORST_MS;
+
+export function bfiBrowserBudgetMs(venueTimeoutMs: number = VENUE_TIMEOUT_MS): number {
+  return Math.max(0, venueTimeoutMs - PDF_AND_PIPELINE_RESERVE_MS - HEALTHCHECK_MARGIN_MS);
+}
+
+/** True when a step whose worst case is `stepWorstMs` can finish inside the budget. */
+export function bfiStepFits(elapsedMs: number, stepWorstMs: number, budgetMs: number): boolean {
+  return elapsedMs + stepWorstMs <= budgetMs;
+}
+
+/**
+ * Order of browser-path steps: one local try, then Browserbase (a fresh GB
+ * residential IP is likelier to clear than another try from the blocked IP),
+ * then the remaining local tries.
+ */
+export const BFI_STEP_ORDER = ["local", "remote", "local", "local"] as const;
+
 // `SearchRow` + `parseSearchResultsArray` now live in ./bfi-parse (imported above).
 /**
  * Is this field a complete, in-range 24-hour wall clock?
@@ -165,6 +197,8 @@ export function bfiDirectorCredit(
 
 
 export class BFIScraper {
+  /** Start of this venue run's browser-path time budget, shared by runner retries. */
+  private browserBudgetStartedAt?: number;
   private venue: BFIVenueConfig;
 
   config: ScraperConfig;
@@ -205,99 +239,154 @@ export class BFIScraper {
   }
 
   /**
-   * Run the single wide date-range search through a fresh persistent context,
-   * retrying up to 3 times with exponential backoff. Each retry uses a brand
-   * new (cold) userDataDir so it doesn't inherit a degraded fingerprint.
+   * Run the single wide date-range search: one local try, then Browserbase if
+   * Cloudflare blocked it, then up to two more local tries with backoff. Every
+   * step is skipped when its worst case would not finish inside the venue's
+   * time budget, so the PDF fallback and the pipeline still fit in the
+   * wall-clock cap (code review 2026-11-29).
    */
   private async scrapeViaPlaywright(): Promise<RawScreening[]> {
     const url = this.buildWideSearchUrl();
     console.log(`[${this.config.cinemaId}] Wide search URL: ${url}`);
 
+    // The runner retries scrape() inside the same venue cap, so retries share
+    // one budget. A later run (e.g. the deferred challenge retry) starts afresh
+    // once a whole cap has passed.
+    const now = Date.now();
+    if (this.browserBudgetStartedAt === undefined || now - this.browserBudgetStartedAt > VENUE_TIMEOUT_MS) {
+      this.browserBudgetStartedAt = now;
+    }
+    const startedAt = this.browserBudgetStartedAt;
+    const budgetMs = bfiBrowserBudgetMs();
+    if (budgetMs < LOCAL_ATTEMPT_WORST_MS) {
+      console.warn(
+        `[${this.config.cinemaId}] Venue cap ${VENUE_TIMEOUT_MS / 1000}s leaves ${budgetMs / 1000}s for the browser, ` +
+          `less than one attempt (${LOCAL_ATTEMPT_WORST_MS / 1000}s); using the PDF fallback only`,
+      );
+    }
     let lastError: Error | null = null;
+    let localAttempt = 0;
 
-    for (let attempt = 0; attempt < MAX_SEARCH_ATTEMPTS; attempt++) {
-      if (attempt > 0) {
-        const backoff = RETRY_BACKOFF_MS[attempt - 1];
-        console.log(`[${this.config.cinemaId}] Retry ${attempt} after ${backoff / 1000}s backoff...`);
+    for (const step of BFI_STEP_ORDER) {
+      if (step === "remote") {
+        // Browserbase only helps against Cloudflare; skip it for other errors.
+        if (!(lastError instanceof BlockedByCloudflareError)) continue;
+        if (!bfiStepFits(Date.now() - startedAt, REMOTE_ATTEMPT_WORST_MS, budgetMs)) {
+          console.warn(`[${this.config.cinemaId}] Skipping Browserbase: not enough of the venue time budget left`);
+          continue;
+        }
+        const result = await this.tryBrowserbase(url);
+        if (result.screenings) return result.screenings;
+        if (result.error) lastError = result.error;
+        continue;
+      }
+
+      if (localAttempt >= MAX_SEARCH_ATTEMPTS) continue;
+      const backoff = localAttempt > 0 ? RETRY_BACKOFF_MS[localAttempt - 1] ?? 0 : 0;
+      if (!bfiStepFits(Date.now() - startedAt + backoff, LOCAL_ATTEMPT_WORST_MS, budgetMs)) {
+        console.warn(
+          `[${this.config.cinemaId}] Skipping local attempt ${localAttempt + 1}: not enough of the venue time budget left`,
+        );
+        break;
+      }
+      if (backoff > 0) {
+        console.log(`[${this.config.cinemaId}] Retry ${localAttempt} after ${backoff / 1000}s backoff...`);
         await new Promise((r) => setTimeout(r, backoff));
       }
-
-      // Fresh, unique profile per attempt so each starts COLD. Timestamp +
-      // attempt index guarantees no overlap with the prior attempt's flagged
-      // fingerprint or with the other venue running in the same wave.
-      const profileKey = `bfi-search-${this.config.cinemaId}-${Date.now()}-${attempt}`;
-      const userDataDir = path.join(os.tmpdir(), `pictures-scraper-${profileKey}`);
-      let context: BrowserContext | null = null;
-
-      try {
-        const persistent = await createPersistentPage(profileKey);
-        context = persistent.context;
-        const page = persistent.page;
-
-        console.log(`[${this.config.cinemaId}] Attempt ${attempt + 1}: navigating (cold profile ${profileKey})...`);
-        await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90_000 });
-
-        const passed = await waitForCloudflare(page, CLOUDFLARE_WAIT_SECONDS);
-        if (!passed) {
-          // Title still shows a challenge — this attempt is blocked.
-          const title = await page.title().catch(() => "");
-          throw new BlockedByCloudflareError(`Cloudflare challenge not cleared (title="${title}")`);
-        }
-
-        // Give the .asp page a beat to finish writing the inline globals.
-        await page.waitForTimeout(1500);
-
-        const rows = await this.extractSearchResults(page);
-        if (rows === null) {
-          throw new BlockedByCloudflareError("searchResults global/regex not found in page (likely challenge or empty body)");
-        }
-
-        console.log(`[${this.config.cinemaId}] Attempt ${attempt + 1}: extracted ${rows.length} raw rows`);
-        const screenings = this.mapRows(rows);
-        console.log(`[${this.config.cinemaId}] Mapped ${screenings.length} ${this.venue.searchVenueName} screenings from ${rows.length} rows`);
-        return screenings;
-      } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
-        const transient = err instanceof BlockedByCloudflareError;
-        console.warn(
-          `[${this.config.cinemaId}] Attempt ${attempt + 1} ${transient ? "BLOCKED (transient)" : "errored"}: ${lastError.message}`,
-        );
-      } finally {
-        if (context) await context.close().catch(() => { /* may be closed */ });
-        // Clean the cold profile dir so /tmp doesn't accumulate per-run dirs.
-        await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => { /* best effort */ });
-      }
-    }
-
-    // Tier 3: every local attempt was blocked by Cloudflare — try once from a
-    // Browserbase session (GB residential IP). No-op when unconfigured.
-    if (lastError instanceof BlockedByCloudflareError) {
-      const remote = await createRemoteBrowserPage(this.config.cinemaId);
-      if (remote) {
-        try {
-          console.log(`[${this.config.cinemaId}] Local attempts blocked — retrying via Browserbase...`);
-          await remote.page.goto(url, { waitUntil: "domcontentloaded", timeout: 90_000 });
-          if (!(await waitForCloudflare(remote.page, CLOUDFLARE_WAIT_SECONDS))) {
-            throw new BlockedByCloudflareError("Cloudflare challenge not cleared on Browserbase");
-          }
-          await remote.page.waitForTimeout(1500);
-          const rows = await this.extractSearchResults(remote.page);
-          if (rows === null) {
-            throw new BlockedByCloudflareError("searchResults not found on Browserbase page");
-          }
-          const screenings = this.mapRows(rows);
-          console.log(`[${this.config.cinemaId}] Browserbase: mapped ${screenings.length} screenings from ${rows.length} rows`);
-          return screenings;
-        } catch (err) {
-          lastError = err instanceof Error ? err : new Error(String(err));
-          console.warn(`[${this.config.cinemaId}] Browserbase attempt failed: ${lastError.message}`);
-        } finally {
-          await remote.close();
-        }
-      }
+      const result = await this.tryLocalAttempt(url, localAttempt);
+      localAttempt++;
+      if (result.screenings) return result.screenings;
+      lastError = result.error;
     }
 
     throw lastError ?? new Error("All Playwright attempts failed");
+  }
+
+  /**
+   * One local search through a fresh persistent context. Each attempt uses a
+   * brand new (cold) userDataDir so it doesn't inherit a degraded fingerprint.
+   */
+  private async tryLocalAttempt(
+    url: string,
+    attempt: number,
+  ): Promise<{ screenings: RawScreening[]; error?: undefined } | { screenings?: undefined; error: Error }> {
+    // Fresh, unique profile per attempt so each starts COLD. Timestamp +
+    // attempt index guarantees no overlap with the prior attempt's flagged
+    // fingerprint or with the other venue running in the same wave.
+    const profileKey = `bfi-search-${this.config.cinemaId}-${Date.now()}-${attempt}`;
+    const userDataDir = path.join(os.tmpdir(), `pictures-scraper-${profileKey}`);
+    let context: BrowserContext | null = null;
+
+    try {
+      const persistent = await createPersistentPage(profileKey);
+      context = persistent.context;
+      const page = persistent.page;
+
+      console.log(`[${this.config.cinemaId}] Attempt ${attempt + 1}: navigating (cold profile ${profileKey})...`);
+      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90_000 });
+
+      const passed = await waitForCloudflare(page, CLOUDFLARE_WAIT_SECONDS);
+      if (!passed) {
+        // Title still shows a challenge — this attempt is blocked.
+        const title = await page.title().catch(() => "");
+        throw new BlockedByCloudflareError(`Cloudflare challenge not cleared (title="${title}")`);
+      }
+
+      // Give the .asp page a beat to finish writing the inline globals.
+      await page.waitForTimeout(1500);
+
+      const rows = await this.extractSearchResults(page);
+      if (rows === null) {
+        throw new BlockedByCloudflareError("searchResults global/regex not found in page (likely challenge or empty body)");
+      }
+
+      console.log(`[${this.config.cinemaId}] Attempt ${attempt + 1}: extracted ${rows.length} raw rows`);
+      const screenings = this.mapRows(rows);
+      console.log(`[${this.config.cinemaId}] Mapped ${screenings.length} ${this.venue.searchVenueName} screenings from ${rows.length} rows`);
+      return { screenings };
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      const transient = err instanceof BlockedByCloudflareError;
+      console.warn(
+        `[${this.config.cinemaId}] Attempt ${attempt + 1} ${transient ? "BLOCKED (transient)" : "errored"}: ${error.message}`,
+      );
+      return { error };
+    } finally {
+      if (context) await context.close().catch(() => { /* may be closed */ });
+      // Clean the cold profile dir so /tmp doesn't accumulate per-run dirs.
+      await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => { /* best effort */ });
+    }
+  }
+
+  /**
+   * One search from a Browserbase session (GB residential IP). Returns no
+   * error when Browserbase is unconfigured or out of sessions, so the caller
+   * keeps the local Cloudflare error.
+   */
+  private async tryBrowserbase(url: string): Promise<{ screenings?: RawScreening[]; error?: Error }> {
+    const remote = await createRemoteBrowserPage(this.config.cinemaId);
+    if (!remote) return {};
+    try {
+      console.log(`[${this.config.cinemaId}] Local attempt blocked — trying via Browserbase...`);
+      await remote.page.goto(url, { waitUntil: "domcontentloaded", timeout: 90_000 });
+      if (!(await waitForCloudflare(remote.page, CLOUDFLARE_WAIT_SECONDS))) {
+        throw new BlockedByCloudflareError("Cloudflare challenge not cleared on Browserbase");
+      }
+      await remote.page.waitForTimeout(1500);
+      const rows = await this.extractSearchResults(remote.page);
+      if (rows === null) {
+        throw new BlockedByCloudflareError("searchResults not found on Browserbase page");
+      }
+      const screenings = this.mapRows(rows);
+      console.log(`[${this.config.cinemaId}] Browserbase: mapped ${screenings.length} screenings from ${rows.length} rows`);
+      return { screenings };
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      console.warn(`[${this.config.cinemaId}] Browserbase attempt failed: ${error.message}`);
+      return { error };
+    } finally {
+      await remote.close();
+    }
   }
 
   /**

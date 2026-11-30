@@ -11,6 +11,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CinemaScraper, ChainScraper } from "./types";
 import { SCRAPER_CHALLENGE_MARKER } from "./types";
+import { VENUE_TIMEOUT_MS } from "./constants";
 import { processScreenings, saveScreenings, ensureCinemaExists } from "./pipeline";
 import {
   asPreFilterSource,
@@ -460,19 +461,8 @@ export function isConnectionError(err: unknown): boolean {
 // Per-venue wall-clock cap (plan 001)
 // ============================================================================
 
-/**
- * Hard wall-clock cap for a single venue's scrape + pipeline + retries.
- * Default 10 minutes; override via SCRAPE_VENUE_TIMEOUT_MS (floored at 60s).
- * On 2026-06-09 four venues each ran ~13.4h against a wedged Supabase pooler;
- * on 2026-06-11 two runs hung 50/25 min on awaits not covered by the
- * per-query withDbTimeout. This cap bounds the whole venue unit instead.
- */
-const VENUE_TIMEOUT_MS = (() => {
-  const parsed = Number(process.env.SCRAPE_VENUE_TIMEOUT_MS);
-  // A malformed value must fall back to the default, never NaN — setTimeout
-  // coerces NaN to 0, which would cap every venue instantly.
-  return Number.isFinite(parsed) && parsed > 0 ? Math.max(60_000, parsed) : 10 * 60_000;
-})();
+// VENUE_TIMEOUT_MS (the per-venue wall-clock cap) lives in ./constants so
+// scrapers can budget their own fallbacks inside it.
 
 /**
  * Race `p` against a wall-clock cap. Rejects on expiry with a message

@@ -25,3 +25,17 @@ export const BOT_USER_AGENT = "Mozilla/5.0 (compatible; PicturesBot/1.0)";
  * that is now blocked.
  */
 export const CALENDAR_CLIENT_USER_AGENT = "Google-Calendar-Importer";
+
+/**
+ * Hard wall-clock cap for a single venue's scrape + pipeline + retries.
+ * Default 10 minutes; override via SCRAPE_VENUE_TIMEOUT_MS (floored at 60s).
+ * On 2026-06-09 four venues each ran ~13.4h against a wedged Supabase pooler;
+ * on 2026-06-11 two runs hung 50/25 min on awaits not covered by the
+ * per-query withDbTimeout. This cap bounds the whole venue unit instead.
+ */
+export const VENUE_TIMEOUT_MS = (() => {
+  const parsed = Number(process.env.SCRAPE_VENUE_TIMEOUT_MS);
+  // A malformed value must fall back to the default, never NaN — setTimeout
+  // coerces NaN to 0, which would cap every venue instantly.
+  return Number.isFinite(parsed) && parsed > 0 ? Math.max(60_000, parsed) : 10 * 60_000;
+})();

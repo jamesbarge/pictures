@@ -29,7 +29,7 @@ vi.mock("@/lib/scrape-progress", () => ({
   stampProgress: vi.fn(async () => {}),
 }));
 
-import { breakerOutcomeFor, createRunBreaker, runWithConcurrency } from "./scrape-all";
+import { breakerOutcomeFor, createRunBreaker, planScrapeConcurrency, runWithConcurrency } from "./scrape-all";
 
 const CONN_ERROR = "getOrCreateFilm: Film X timeout after 20000ms (client-side)";
 const SITE_ERROR = "Health check failed - site not accessible";
@@ -247,5 +247,45 @@ describe("runWithConcurrency with a breaker", () => {
     expect(started.sort()).toEqual([0, 1, 2, 3]);
     expect(breaker.isTripped()).toBe(false);
     expect(results.every((r) => r.status === "fulfilled")).toBe(true);
+  });
+});
+
+describe("planScrapeConcurrency — pools fit the DB pool with one slot spare", () => {
+  it("runs one venue at a time, pools in sequence, on the serverless default pool of 1", () => {
+    // /api/admin/scrape/all on Vercel: DB_POOL_MAX unset → 1.
+    expect(planScrapeConcurrency(1)).toEqual({ independents: 1, chains: 1, parallel: false });
+    expect(planScrapeConcurrency(2)).toEqual({ independents: 1, chains: 1, parallel: false });
+  });
+
+  it("never plans more concurrent venues than poolMax - 1", () => {
+    for (let pool = 1; pool <= 20; pool++) {
+      const plan = planScrapeConcurrency(pool);
+      const concurrent = plan.parallel ? plan.independents + plan.chains : Math.max(plan.independents, plan.chains);
+      expect(concurrent).toBeLessThanOrEqual(Math.max(1, pool - 1));
+    }
+  });
+
+  it("keeps the full scrape v2 shape (8 + 3 in parallel) from DB_POOL_MAX=12", () => {
+    expect(planScrapeConcurrency(12)).toEqual({ independents: 8, chains: 3, parallel: true });
+    expect(planScrapeConcurrency(30)).toEqual({ independents: 8, chains: 3, parallel: true });
+    expect(planScrapeConcurrency(6)).toEqual({ independents: 4, chains: 1, parallel: true });
+  });
+
+  it("clamps a SCRAPE_CONCURRENCY override so the total still fits the pool", () => {
+    expect(planScrapeConcurrency(1, 4)).toEqual({ independents: 1, chains: 1, parallel: false });
+    expect(planScrapeConcurrency(12, 4)).toEqual({ independents: 4, chains: 3, parallel: true });
+    expect(planScrapeConcurrency(6, 5)).toEqual({ independents: 5, chains: 3, parallel: false });
+    expect(planScrapeConcurrency(12, Number.NaN)).toEqual({ independents: 8, chains: 3, parallel: true });
+    for (let pool = 1; pool <= 20; pool++) {
+      for (const override of [1, 2, 4, 8, 16]) {
+        const plan = planScrapeConcurrency(pool, override);
+        const concurrent = plan.parallel ? plan.independents + plan.chains : Math.max(plan.independents, plan.chains);
+        expect(concurrent).toBeLessThanOrEqual(Math.max(1, pool - 1));
+      }
+    }
+  });
+
+  it("treats a non-numeric DB_POOL_MAX as 1 instead of planning NaN workers", () => {
+    expect(planScrapeConcurrency(Number("twelve"))).toEqual({ independents: 1, chains: 1, parallel: false });
   });
 });

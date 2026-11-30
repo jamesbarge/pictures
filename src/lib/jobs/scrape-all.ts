@@ -113,15 +113,61 @@ interface WaveSummary {
  * Kept as one constant because the two call sites previously repeated `4` as a
  * literal with nothing tying it to the pool size.
  */
-const WAVE_CONCURRENCY = (() => {
-  // Scrape v2 (2026-11): 8 by default — ~28 independents on distinct hosts,
-  // so per-host load is unchanged; override with SCRAPE_CONCURRENCY.
-  const parsed = Number(process.env.SCRAPE_CONCURRENCY);
-  return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 8;
-})();
+export interface ScrapeConcurrencyPlan {
+  /** Independents pool (Playwright + Cheerio waves, and the challenge retry). */
+  independents: number;
+  /** Chains pool. */
+  chains: number;
+  /** Run the two pools at the same time (false: independents, then chains). */
+  parallel: boolean;
+}
 
-/** Chains run in their own pool alongside the independents (3 entries). */
-const CHAIN_CONCURRENCY = 3;
+const MAX_INDEPENDENTS = 8;
+const MAX_CHAINS = 3;
+
+/**
+ * Size the scrape pools from the DB pool, keeping one connection spare.
+ *
+ * Scrape v2 runs the independents (up to 8) and chains (up to 3) pools at the
+ * same time. That needs DB_POOL_MAX >= 12. The admin route on Vercel runs with
+ * the serverless default of 1, where 11 venues would queue on one connection,
+ * blow their wall-clock caps and trip the run breaker (2026-09-20: 25 of 31
+ * venues lost). So the pools shrink to fit `poolMax - 1` slots, and with only
+ * one slot to spare they run one after the other. SCRAPE_CONCURRENCY sets the
+ * independents pool for experiments, clamped so the total still fits.
+ */
+export function planScrapeConcurrency(
+  poolMax: number,
+  override?: number,
+): ScrapeConcurrencyPlan {
+  // A malformed DB_POOL_MAX ("twelve") must not become NaN workers: that
+  // starts zero workers and marks every venue as skipped.
+  const pool = Number.isFinite(poolMax) ? Math.floor(poolMax) : 1;
+  const budget = Math.max(1, pool - 1);
+  if (budget === 1) return { independents: 1, chains: 1, parallel: false };
+  // SCRAPE_CONCURRENCY sets the independents pool, clamped to the budget; the
+  // chains pool and parallelism still have to fit what is left.
+  const forced =
+    override !== undefined && Number.isFinite(override) && override >= 1
+      ? Math.min(Math.floor(override), budget)
+      : undefined;
+  if (forced !== undefined) {
+    const left = budget - forced;
+    return left >= 1
+      ? { independents: forced, chains: Math.min(MAX_CHAINS, left), parallel: true }
+      : { independents: forced, chains: Math.min(MAX_CHAINS, budget), parallel: false };
+  }
+  const chains = Math.min(MAX_CHAINS, Math.max(1, budget - MAX_INDEPENDENTS));
+  const independents = Math.min(MAX_INDEPENDENTS, Math.max(1, budget - chains));
+  return { independents, chains, parallel: true };
+}
+
+const CONCURRENCY = planScrapeConcurrency(
+  process.env.DB_POOL_MAX ? Number(process.env.DB_POOL_MAX) : 1,
+  process.env.SCRAPE_CONCURRENCY ? Number(process.env.SCRAPE_CONCURRENCY) : undefined,
+);
+const WAVE_CONCURRENCY = CONCURRENCY.independents;
+const CHAIN_CONCURRENCY = CONCURRENCY.chains;
 
 /**
  * Open every pool slot with a trivial query before wave 1 starts.
@@ -140,15 +186,25 @@ const CHAIN_CONCURRENCY = 3;
  * Advisory: a failure here means a slow first wave, not a reason to abort a run.
  */
 async function warmConnectionPool(): Promise<void> {
-  const slots = Math.max(1, Number(process.env.DB_POOL_MAX ?? 1));
-  if (slots <= WAVE_CONCURRENCY + CHAIN_CONCURRENCY) {
+  const parsedSlots = Number(process.env.DB_POOL_MAX ?? 1);
+  const slots = Number.isFinite(parsedSlots) ? Math.max(1, Math.floor(parsedSlots)) : 1;
+  const concurrent = CONCURRENCY.parallel
+    ? WAVE_CONCURRENCY + CHAIN_CONCURRENCY
+    : Math.max(WAVE_CONCURRENCY, CHAIN_CONCURRENCY);
+  console.log(
+    `[scrape-all] concurrency: ${WAVE_CONCURRENCY} independents + ${CHAIN_CONCURRENCY} chains, ` +
+      `${CONCURRENCY.parallel ? "in parallel" : "one pool after the other"} (DB_POOL_MAX=${slots})`,
+  );
+  // The plan already fits `poolMax - 1`; warn only if the pool is too small
+  // for even one venue plus a spare slot.
+  if (concurrent > Math.max(1, slots - 1)) {
     console.warn(
       `[scrape-all] DB_POOL_MAX=${slots} leaves no headroom above wave concurrency ` +
-        `${WAVE_CONCURRENCY + CHAIN_CONCURRENCY} (independents + chains). Venues then queue on connection acquisition and can blow ` +
+        `${concurrent} (independents + chains). Venues then queue on connection acquisition and can blow ` +
         `their wall-clock cap; isConnectionError counts a cap expiry as a connection ` +
         `failure, so three of them trip the run breaker and every remaining scraper is ` +
         `skipped without being attempted. Measured 2026-09-20: 25 of 31 venues lost, ` +
-        `electric 852s -> 6.4s once the pool was raised. Set DB_POOL_MAX=${WAVE_CONCURRENCY + CHAIN_CONCURRENCY + 1} or more in .env.local.`,
+        `electric 852s -> 6.4s once the pool was raised. Set DB_POOL_MAX=${concurrent + 1} or more in .env.local.`,
     );
   }
   const startedAt = Date.now();
@@ -933,7 +989,7 @@ export async function runScrapeAll(options: ScrapeAllOptions = {}): Promise<Scra
   // queued first and never wait on a chain — so wall-clock is the slower of
   // the two pools instead of their sum. Chains keep their own small pool:
   // they are multi-venue giants with scaled wall-clock caps.
-  const [independentSummaries, chainSummaries] = await Promise.all([
+  const runIndependents = () =>
     runWaves(
       ["playwright", "cheerio"],
       "Independents (Playwright + Cheerio)",
@@ -943,7 +999,8 @@ export async function runScrapeAll(options: ScrapeAllOptions = {}): Promise<Scra
       breaker,
       options,
       challengeQueue,
-    ),
+    );
+  const runChains = () =>
     runWaves(
       ["chain"],
       "Chains",
@@ -953,8 +1010,10 @@ export async function runScrapeAll(options: ScrapeAllOptions = {}): Promise<Scra
       breaker,
       options,
       challengeQueue,
-    ),
-  ]);
+    );
+  const [independentSummaries, chainSummaries] = CONCURRENCY.parallel
+    ? await Promise.all([runIndependents(), runChains()])
+    : [await runIndependents(), await runChains()];
   waveSummaries.push(...independentSummaries, ...chainSummaries);
 
   // Deferred retry BEFORE enrichment, so anything recovered here still gets

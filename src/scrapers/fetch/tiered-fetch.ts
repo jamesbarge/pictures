@@ -5,8 +5,10 @@
  * Tier "firecrawl" — Firecrawl /v2/scrape, rawHtml only, `proxy: "auto"` (basic
  *                    proxy first, "enhanced" residential only when needed), GB
  *                    location, cache bypassed (maxAge 0). Used only when the
- *                    direct response is a bot block: 403/429, a 503 carrying
- *                    `cf-mitigated`, or a Cloudflare interstitial title.
+ *                    direct response is a bot block: a 403/429/503 carrying
+ *                    `cf-mitigated`, a Cloudflare interstitial title, or a
+ *                    403 WAF block page (Cloudflare 1020, Akamai, Imperva,
+ *                    Sucuri). A plain 403 (auth) or 429 (rate limit) is not.
  *
  * Firecrawl is used purely as a fetcher. Its LLM extraction formats (json,
  * summary, extract) are never requested — interpretation stays in Claude Code
@@ -18,7 +20,11 @@
  *   - venue budget    SCRAPE_FIRECRAWL_MAX_PAGES_PER_VENUE (default 40)
  *   - a host that blocked us once goes straight to Firecrawl for the rest of
  *     the process (no 30s direct attempt per page);
- *   - a host where Firecrawl failed is never escalated again this process.
+ *   - a host where Firecrawl itself got a block page, or failed transiently
+ *     (timeout, 5xx, 429) twice, is not escalated again this process; one
+ *     transient failure is retried (2026-11-29: a single Firecrawl 429 had
+ *     switched Close-Up off for the whole run);
+ *   - a Firecrawl 402 (credits exhausted) stops escalation for every host.
  *
  * Fails soft: with no key, a spent budget or a failed escalation, the original
  * direct error is thrown unchanged (`HTTP <status>: ...`), so callers that
@@ -68,6 +74,11 @@ const firecrawlPagesByLabel = new Map<string, number>();
 const blockedHosts = new Set<string>();
 /** Hosts where Firecrawl itself failed this process: stop escalating them. */
 const firecrawlFailedHosts = new Set<string>();
+/** Transient Firecrawl failures per host; the host joins firecrawlFailedHosts at the limit. */
+const firecrawlTransientFailures = new Map<string, number>();
+const MAX_TRANSIENT_FIRECRAWL_FAILURES = 2;
+/** Set by a Firecrawl 402: out of credits, so no host can escalate this process. */
+let firecrawlExhausted = false;
 const usage = new Map<string, Partial<Record<FetchTier, number>>>();
 
 export function isChallengePage(body: string, headers?: Headers): boolean {
@@ -78,10 +89,34 @@ export function isChallengePage(body: string, headers?: Headers): boolean {
   return CHALLENGE_TITLES.some((rx) => rx.test(title));
 }
 
-function isBlock(status: number, body: string, headers: Headers): boolean {
-  if (status === 403 || status === 429) return true;
-  // A 503 is usually a real outage; only count it when Cloudflare says so.
-  if (status === 503) return headers.has("cf-mitigated") || isChallengePage(body, headers);
+/**
+ * WAF block pages that answer with a 403 but carry no `cf-mitigated` header or
+ * interstitial title: Cloudflare firewall rules (error 1020), Akamai, Imperva
+ * (Incapsula) and Sucuri. Firecrawl's residential proxy usually gets past them.
+ */
+const WAF_BLOCK_PATTERNS = [
+  /used cloudflare to restrict access/i,
+  /error code:?\s*1020/i,
+  /access denied[\s\S]{0,400}reference\s*#/i, // Akamai
+  /incapsula incident id|_incapsula_resource/i,
+  /sucuri website firewall/i,
+];
+
+export function isWafBlockPage(body: string): boolean {
+  const head = body.slice(0, 20_000);
+  return WAF_BLOCK_PATTERNS.some((rx) => rx.test(head));
+}
+
+export function isBlock(status: number, body: string, headers: Headers): boolean {
+  // 403/429/503 count as a bot block only when the response says so. A plain
+  // 403 (auth) or 429 (ordinary rate limit) is not worth paid Firecrawl pages,
+  // and would otherwise mark the host blocked for the whole process.
+  if (status === 403) {
+    return headers.has("cf-mitigated") || isChallengePage(body, headers) || isWafBlockPage(body);
+  }
+  if (status === 429 || status === 503) {
+    return headers.has("cf-mitigated") || isChallengePage(body, headers);
+  }
   return isChallengePage(body, headers);
 }
 
@@ -102,6 +137,7 @@ function hostOf(url: string): string {
 
 export function firecrawlAvailable(label?: string, host?: string): boolean {
   if (!process.env.FIRECRAWL_API_KEY) return false;
+  if (firecrawlExhausted) return false;
   if (firecrawlPagesUsed >= envLimit("SCRAPE_FIRECRAWL_MAX_PAGES", DEFAULT_FIRECRAWL_MAX_PAGES)) return false;
   if (host && firecrawlFailedHosts.has(host)) return false;
   if (label) {
@@ -136,6 +172,8 @@ export function resetTieredFetchState(): void {
   firecrawlPagesByLabel.clear();
   blockedHosts.clear();
   firecrawlFailedHosts.clear();
+  firecrawlTransientFailures.clear();
+  firecrawlExhausted = false;
   usage.clear();
 }
 
@@ -190,7 +228,7 @@ async function fetchViaFirecrawl(
   });
   if (!response.ok) {
     const detail = (await response.text().catch(() => "")).slice(0, 200);
-    throw new Error(`Firecrawl HTTP ${response.status}: ${detail}`);
+    throw new FirecrawlHttpError(response.status, `Firecrawl HTTP ${response.status}: ${detail}`);
   }
   const json = (await response.json()) as {
     success?: boolean;
@@ -203,7 +241,27 @@ async function fetchViaFirecrawl(
   return { body: unwrapRenderedJson(json.data.rawHtml), status: json.data.metadata?.statusCode ?? 200 };
 }
 
-/** Try Firecrawl; on any failure remember the host and return null. */
+/** Firecrawl reached the site but got a block page or error status back. */
+class FirecrawlBlockedError extends Error {}
+
+/** Firecrawl's own API answered with an error status. */
+class FirecrawlHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Try Firecrawl; on failure return null. A block that Firecrawl itself hit
+ * stops escalation for the host at once. A transport error, timeout, 5xx or
+ * 429 is transient: the host is retried until it has failed
+ * MAX_TRANSIENT_FIRECRAWL_FAILURES times, so one blip doesn't switch a venue
+ * off but a Firecrawl outage can't make every page wait ~75s. A 402 (credits
+ * exhausted) stops escalation for every host.
+ */
 async function tryFirecrawl(
   url: string,
   host: string,
@@ -214,14 +272,29 @@ async function tryFirecrawl(
   try {
     const escalated = await fetchViaFirecrawl(url, options.label, fetchImpl, Math.max(timeoutMs, 60_000));
     if (escalated.status >= 400 || isChallengePage(escalated.body)) {
-      throw new Error(`Firecrawl returned a block too (status ${escalated.status})`);
+      throw new FirecrawlBlockedError(`Firecrawl returned a block too (status ${escalated.status})`);
     }
     recordTierUse(options.label, "firecrawl");
     return { body: escalated.body, tier: "firecrawl", status: escalated.status };
   } catch (err) {
-    firecrawlFailedHosts.add(host);
+    let note: string;
+    if (err instanceof FirecrawlHttpError && err.status === 402) {
+      firecrawlExhausted = true;
+      note = "out of credits; Firecrawl off for every host this run";
+    } else if (err instanceof FirecrawlBlockedError) {
+      firecrawlFailedHosts.add(host);
+      note = "no further escalation this run";
+    } else {
+      const failures = (firecrawlTransientFailures.get(host) ?? 0) + 1;
+      firecrawlTransientFailures.set(host, failures);
+      if (failures >= MAX_TRANSIENT_FIRECRAWL_FAILURES) firecrawlFailedHosts.add(host);
+      note =
+        failures >= MAX_TRANSIENT_FIRECRAWL_FAILURES
+          ? `transient failure ${failures}/${MAX_TRANSIENT_FIRECRAWL_FAILURES}; no further escalation this run`
+          : `transient failure ${failures}/${MAX_TRANSIENT_FIRECRAWL_FAILURES}; may retry`;
+    }
     console.warn(
-      `[${options.label ?? "fetch"}] Firecrawl escalation failed for ${host} (no further escalation this run): ` +
+      `[${options.label ?? "fetch"}] Firecrawl escalation failed for ${host} (${note}): ` +
         `${err instanceof Error ? err.message : err}`,
     );
     return null;
