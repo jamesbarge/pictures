@@ -1,3 +1,11 @@
+## 2026-11-30: Scrape v2 review fixes: pool sizing, BFI time budget, narrower Firecrawl escalation
+**PR**: #880 | **Files**: `src/lib/jobs/scrape-all.ts`, `src/scrapers/cinemas/bfi.ts`, `src/scrapers/fetch/tiered-fetch.ts`, `src/scrapers/constants.ts`, `src/scrapers/runner-factory.ts`, `src/scrapers/SCRAPING_PLAYBOOK.md`
+- Scrape pools are sized from `DB_POOL_MAX` with one connection spare, and `SCRAPE_CONCURRENCY` is clamped to fit. The admin route on Vercel (pool 1) now scrapes one venue at a time, chains after independents, instead of 11 venues on one connection. Locally (pool 12) it stays 8 + 3 in parallel. A non-numeric pool size counts as 1 instead of skipping every venue.
+- BFI's browser path has a time budget (venue cap − 180s PDF/pipeline − 60s health check), shared by runner retries, so the PDF fallback always fits. Browserbase is tried after the first blocked local attempt instead of after all three.
+- A 403/429/503 escalates to Firecrawl only when it is a real block: `cf-mitigated`, a challenge page, or a 403 WAF block page (Cloudflare 1020, Akamai, Imperva, Sucuri). A plain auth error or rate limit no longer spends paid pages.
+- A Firecrawl failure no longer switches a host off after one blip: two transient failures, or one block page from Firecrawl itself, are needed. A Firecrawl 402 (out of credits) stops escalation for the whole run.
+
+---
 ## 2026-11-29: Spot-check fixes: Arzner scraper, Dial Code Santa Claus, stale rows removed
 **PR**: #861 | **Files**: `src/scrapers/cinemas/arzner.ts`, `src/scrapers/cinemas/arzner.test.ts`, `src/scrapers/registry.ts`, `src/scrapers/task-registry.ts`, `src/config/cinema-registry.ts`, `src/scrapers/utils/film-title-cleaner.ts`, `scripts/lcut-gapfill.test.ts`, `.claude/data-check-learnings.json`, `src/scrapers/SCRAPING_PLAYBOOK.md`
 - 30 venue-day spot checks against the cinemas' own sites: 92 of 93 screenings correct. Found 1 stale row, 1 wrong film and 2 missing Arzner shows.
