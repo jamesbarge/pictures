@@ -58,10 +58,12 @@
 		<span role="columnheader" class="hide-md">DIRECTOR</span>
 		<span role="columnheader" class="hide-sm">YEAR</span>
 		<span role="columnheader" class="hide-sm">FORMAT</span>
-		<span role="columnheader">CINEMA</span>
+		<span role="columnheader"><span class="separator" aria-hidden="true">/</span>CINEMA</span>
 	</div>
 
 	{#each rows as { film, screening, sleeper } (screening.id)}
+		{@const title = film.title.toUpperCase()}
+		{@const presented = title.match(/^(.+? PRESENTS )(.+)$/)}
 		<a
 			role="row"
 			class="text-row"
@@ -71,17 +73,19 @@
 			onclick={() => clickRow(film, screening)}
 		>
 			<time class="cell time" datetime={screening.datetime}>{formatTime(screening.datetime)}</time>
-			<!-- Chip goes BEFORE the title and inside the existing title cell. That
-			     cell is nowrap/ellipsis, so a trailing chip would be silently clipped
-			     on long titles; and a 7th grid column would mean editing all three
-			     grid-template-columns declarations below. -->
-			<span class="cell title"
-				>{#if sleeper}<span
+			<!-- Keep the chip ahead of titles that ellipsize on wider screens. -->
+			<span class="cell title">
+				{#if sleeper}
+					<span
 						class="sleeper-tag"
 						title="The Sleeper — highly rated, rarely seen. One pick per day."
-					>SLEEPER</span
-					>{/if}{film.title.toUpperCase()}</span
-			>
+					>SLEEPER</span>
+				{/if}{#if presented}
+					{presented[1]}<span class="feature">{presented[2]}</span>
+				{:else}
+					{title}
+				{/if}
+			</span>
 			<span class="cell director hide-md">{(film.director ?? '').toUpperCase()}</span>
 			<span class="cell year hide-sm">{film.year ?? ''}</span>
 			<span class="cell format hide-sm">{formatLabel(screening.format)}</span>
@@ -150,9 +154,7 @@
 	/* THE SLEEPER, text mode. Hardcoded hex for the same reason as
 	   `.rail-sleeper` in FigmaFilmCard: every inverting token pair collapses to
 	   cream-on-cream under [data-theme="dark"] or at the DimmerDial's midpoint.
-	   Abbreviated to SLEEPER because at narrow widths the title shares a
-	   3-column grid and "THE SLEEPER" would eat too much of it; the FAQ entry on
-	   the homepage defines the term. */
+	   Abbreviated to SLEEPER to leave room for the title. */
 	.sleeper-tag {
 		display: inline-block;
 		margin-right: 6px;
@@ -175,6 +177,7 @@
 	.cell.year { color: var(--color-text-tertiary); font-variant-numeric: tabular-nums; }
 	.cell.format { color: var(--color-text-tertiary); font-weight: 300; }
 	.cell.cinema { font-weight: 500; }
+	.separator { display: none; }
 
 	@media (max-width: 1023px) {
 		.text-thead,
@@ -191,11 +194,40 @@
 	@media (max-width: 639px) {
 		.text-thead,
 		.text-row {
-			grid-template-columns: 48px minmax(0, 2fr) minmax(0, 1.5fr);
 			padding: 8px 10px;
-			column-gap: 8px;
+			/* The time already has breathing room within its 48px column. */
+			column-gap: 0;
+		}
+		.text-thead { grid-template-columns: 48px max-content minmax(0, 1fr); }
+		.separator { display: inline; margin: 0 4px; }
+		.text-row {
+			grid-template-columns: 48px minmax(0, 1fr);
+			align-items: start;
+			row-gap: 1px;
 		}
 		.hide-sm { display: none; }
 		.cell { font-size: 13px; }
+		.cell.title {
+			/* Keep small bold type consistent across platforms with different font hinting. */
+			text-rendering: geometricPrecision;
+			letter-spacing: -0.025em;
+		}
+		.cell.title,
+		.cell.cinema {
+			white-space: normal;
+			overflow-wrap: anywhere;
+			overflow: visible;
+			text-overflow: clip;
+		}
+		.cell.cinema {
+			grid-column: 2;
+			color: var(--color-text-tertiary);
+		}
+		/* Prefer a break after PRESENTS, keeping the film name together when it fits. */
+		.feature {
+			display: inline-block;
+			max-width: 100%;
+			vertical-align: top;
+		}
 	}
 </style>
