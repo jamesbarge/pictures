@@ -17,10 +17,10 @@ const defaultDryScripts = [
   "src/scripts/poster-audit-and-fix.ts",
   "src/scripts/enrich-upcoming-films.ts",
   "src/scripts/cleanup-upcoming-films.ts",
-  "scripts/repair-listings-qa-2026-10-24.ts",
 ];
 
 const removedHazardousScripts = [
+  "scripts/repair-listings-qa-2026-10-24.ts",
   "scripts/merge-duplicate-films.ts",
   "scripts/fix-pcc-time-and-dupes.ts",
   "scripts/manual-title-fixes.ts",
