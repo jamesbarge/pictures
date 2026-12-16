@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ticketLabel } from '$lib/tickets';
 	import { formatTime } from '$lib/utils';
 	import { trackScreeningClick } from '$lib/analytics/posthog';
 	import { formatLabel, type CardFilm, type CardScreening } from './card-shapes';
@@ -65,6 +66,7 @@
 		<a
 			role="row"
 			class="text-row"
+			title={ticketLabel(screening)}
 			href={screening.bookingUrl ?? `/film/${film.id}`}
 			target={screening.bookingUrl ? '_blank' : undefined}
 			rel={screening.bookingUrl ? 'noopener noreferrer' : undefined}
@@ -80,7 +82,9 @@
 						class="sleeper-tag"
 						title="The Sleeper — highly rated, rarely seen. One pick per day."
 					>SLEEPER</span
-					>{/if}{film.title.toUpperCase()}</span
+					>{/if}{film.title.toUpperCase()}{#if screening.availabilityStatus === 'sold_out'}
+						<strong class="block text-[10px]">WAS SOLD OUT</strong>
+					{/if}</span
 			>
 			<span class="cell director hide-md">{(film.director ?? '').toUpperCase()}</span>
 			<span class="cell year hide-sm">{film.year ?? ''}</span>

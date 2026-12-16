@@ -15,6 +15,10 @@ Update this playbook whenever you:
 - Add a new scraper command or runner
 - Discover a recurring site-specific failure mode
 
+## Availability observations
+
+Savoy reports `IsSoldOut: "Y"` even on performances with `IsOpenForSale: true`. The sell-out wins. Only an explicit `"N"` with open sales confirms availability. Keep published Lexi sell-outs, using the film link when there is no valid performance link. Fall back to the Lexi homepage if both URLs fail. Continue to exclude closed Lexi events without a sell-out signal. Missing and unknown observations leave stored status and its timestamp untouched. A later positive observation reopens sales. Curzon requires a boolean and Picturehouse requires a numeric 0 or 1.
+
 ## Scrape v2: fetch tiers, runner, horizon, Claude review (2026-11-05)
 - **Fetch tiers** (`src/scrapers/fetch/tiered-fetch.ts`): `BaseScraper.fetchUrl` tries a direct fetch first and escalates to **Firecrawl** (`/v2/scrape`, `formats: ["rawHtml"]`, `proxy: "auto"`, GB) only on a bot block: 403/429/503, `cf-mitigated: challenge`, or a Cloudflare interstitial `<title>`. JSON endpoints come back wrapped in Chromium's `<pre>`; `unwrapRenderedJson` strips it. Never request Firecrawl's LLM formats (json/summary/extract); the no-hosted-LLM rule applies. Without `FIRECRAWL_API_KEY`, or once `SCRAPE_FIRECRAWL_MAX_PAGES` (default 300) is spent, the original `HTTP <status>` error is thrown unchanged, so Close-Up's challenge classification and the deferred challenge retry behave as before. Scrapers that call `fetch` directly (chains, Lexi, Castle, Coldharbour, JW3, Genesis, Peckhamplex, Cinema Museum) do not escalate; none of them were blocked as of 2026-11-05.
 - **Browserbase** (`createRemoteBrowserPage` in `utils/browser.ts`): a hosted Chromium on a GB residential proxy, attached with `chromium.connectOverCDP`, so there is no SDK. BFI uses it once, after all local persistent-profile attempts end in `BlockedByCloudflareError`. Needs `BROWSERBASE_API_KEY` and `BROWSERBASE_PROJECT_ID`; capped by `SCRAPE_BROWSERBASE_MAX_SESSIONS` (default 10).

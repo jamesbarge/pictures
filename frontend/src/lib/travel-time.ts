@@ -1,3 +1,4 @@
+import type { TicketObservation } from '$lib/tickets';
 /**
  * Travel Time Client Utilities
  *
@@ -101,7 +102,7 @@ async function fetchTravelTimesBatch(
 // ============================================================================
 
 /** A screening with its associated cinema and film data */
-export interface Screening {
+export interface Screening extends TicketObservation {
 	id: string;
 	datetime: string;
 	format?: string | null;
@@ -137,6 +138,8 @@ export function getReachableScreenings(
 	const reachable: ReachableScreening[] = [];
 
 	for (const screening of screenings) {
+		// Keep these in the programme, but never tell someone to leave for a sell-out.
+		if (screening.availabilityStatus === 'sold_out' || screening.availabilityStatus === 'returns') continue;
 		const travelData = travelTimes[screening.cinema.id];
 		if (!travelData) continue;
 

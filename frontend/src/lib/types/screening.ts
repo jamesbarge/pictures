@@ -29,6 +29,7 @@ export interface Screening {
 	isRelaxedScreening: boolean;
 	isFestivalScreening: boolean;
 	availabilityStatus: AvailabilityStatus | null;
+	availabilityCheckedAt?: string | null;
 }
 
 export interface ScreeningWithDetails extends Screening {

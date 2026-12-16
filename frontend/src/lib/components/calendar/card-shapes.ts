@@ -1,3 +1,4 @@
+import { ticketFields, type TicketObservation } from '$lib/tickets';
 /**
  * Shared view-model shapes for the calendar card components
  * (FilmCard, FigmaFilmCard, FigmaTextDay).
@@ -22,7 +23,7 @@ export interface CardFilm {
 	posterUrl?: string | null;
 }
 
-export interface CardScreening {
+export interface CardScreening extends TicketObservation {
 	id: string;
 	datetime: string;
 	cinemaName: string;
@@ -36,7 +37,7 @@ export interface CardScreening {
  * `data.screenings[number]` is a superset of this (extra ratings/popularity
  * fields, etc.) — TypeScript's structural typing accepts the widened input.
  */
-export interface SourceScreening {
+export interface SourceScreening extends TicketObservation {
 	id: string;
 	datetime: string;
 	format?: string | null;
@@ -57,6 +58,7 @@ export function toCardScreening(s: SourceScreening): CardScreening {
 		cinemaName: s.cinema?.name ?? 'Unknown',
 		cinemaSlug: s.cinema?.id ?? '',
 		format: s.format ?? null,
+		...ticketFields(s),
 		bookingUrl: s.bookingUrl
 	};
 }
