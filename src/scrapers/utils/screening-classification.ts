@@ -14,7 +14,7 @@ import {
   likelyNeedsClassification,
 } from "@/lib/event-classifier";
 import type { EventType, ScreeningFormat } from "@/types/screening";
-import type { RawScreening } from "../types";
+import { ScreeningIdentityConflict, type RawScreening } from "../types";
 import { closeUpProgrammeUrl } from "./url";
 import { listingEventNote, programmeStrandNote } from "./film-title-cleaner";
 
@@ -216,7 +216,7 @@ export async function checkForDuplicate(
     });
     if (matches.length > 1) {
       // There is no safe automatic deletion. Record a failed write for review.
-      throw new Error(`Conflicting Close-Up calendar and ticket rows for ${sourceId}`);
+      throw new ScreeningIdentityConflict(`Conflicting Close-Up calendar and ticket rows for ${sourceId}`);
     }
     if (matches.length === 1) {
       return { duplicate: matches[0], shouldSkip: false, promoteSourceId: true };

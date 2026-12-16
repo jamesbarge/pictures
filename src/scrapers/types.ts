@@ -7,6 +7,9 @@
 // Raw Data Types
 // ============================================================================
 
+/** Conflicting source rows require manual review of this performance only. */
+export class ScreeningIdentityConflict extends Error {}
+
 /** A single screening extracted from a cinema website before database insertion */
 export interface RawScreening {
   filmTitle: string;

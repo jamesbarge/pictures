@@ -7,7 +7,7 @@ import { db, withDbTimeout } from "@/db";
 import { screenings as screeningsTable, cinemas, festivals, festivalScreenings } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { extractFilmTitleCached, batchExtractTitles } from "@/lib/title-extraction";
-import type { RawScreening } from "./types";
+import { ScreeningIdentityConflict, type RawScreening } from "./types";
 import { v4 as uuidv4 } from "uuid";
 import { validateScreenings, printValidationSummary } from "./utils/screening-validator";
 import { generateScrapeDiff, printDiffReport, shouldBlockScrape } from "./utils/scrape-diff";
@@ -148,6 +148,7 @@ interface RetryOutcome {
  * Attempt one screening write. Connection-shaped failures (pool contention,
  * client-side DB timeouts — see isConnectionError) are deferred for the
  * end-of-venue retry pass instead of being lost until the next weekly run.
+ * Identity conflicts count as one failed observation and never retry.
  * Anything else (FK violation, bad data) rethrows so the film-level catch
  * handles it exactly as before — those would fail again on retry.
  *
@@ -162,6 +163,11 @@ export async function attemptScreeningWrite(
   try {
     return await run();
   } catch (error) {
+    if (error instanceof ScreeningIdentityConflict) {
+      // This observation needs manual review. Continue with the film's other dates.
+      console.error(`[Pipeline] ${label}: ${error.message}`);
+      return "dropped";
+    }
     if (!isConnectionError(error)) throw error;
     if (deferred.length >= maxDeferred) {
       console.error(

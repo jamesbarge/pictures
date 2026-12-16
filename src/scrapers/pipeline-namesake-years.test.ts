@@ -56,6 +56,7 @@ vi.mock("./utils/film-matching", async (importOriginal) => ({
 }));
 
 import { processScreenings } from "./pipeline";
+import { ScreeningIdentityConflict } from "./types";
 
 const at = (iso: string, sourceId: string, filmTitle: string, year?: number) => ({
   filmTitle,
@@ -163,6 +164,18 @@ describe("release years reach the film cache", () => {
       expect(mocks.updated).toHaveBeenCalledWith(expect.objectContaining({ filmId: expected }));
     }
   );
+
+  it("counts a handoff conflict once and still writes the next date for that film", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.duplicate.mockRejectedValueOnce(new ScreeningIdentityConflict("two possible rows"));
+    const result = await processScreenings("close-up-cinema", [
+      at("2026-10-30T16:30:00Z", "conflict", "Dracula"),
+      at("2026-10-31T19:00:00Z", "later", "Dracula"),
+    ]);
+    expect(result).toMatchObject({ failed: 1, added: 1 });
+    expect(mocks.duplicate).toHaveBeenCalledTimes(2);
+    expect(mocks.inserted).toHaveBeenCalledWith(expect.objectContaining({ sourceId: "later" }));
+  });
 
   it("rechecks an undated link against the venue credits", async () => {
     mocks.lookup.mockReturnValue({ id: "wrong", year: null, tmdbId: 951045 });
