@@ -208,12 +208,15 @@ export async function checkForDuplicate(
       sql`(${screeningsTable.datetime} AT TIME ZONE 'Europe/London')::date =
           (${datetime.toISOString()}::timestamptz AT TIME ZONE 'Europe/London')::date`
     ));
-    const matches = day.filter(row => {
-      if (ticket && row.sourceId?.startsWith(`close-up-${ticket[1]}-`)) return true;
-      if (!row.sourceId?.startsWith("close-up-search-")) return false;
-      return row.sourceId === previousSourceId ||
-        (page && closeUpProgrammeUrl(row.bookingUrl) === page);
-    });
+    // A programme link can cover sibling shows. Consult it only when
+    // neither the ticket number nor the exact calendar key matched.
+    const exact = day.filter(row =>
+      row.sourceId === previousSourceId ||
+      (ticket && row.sourceId?.startsWith(`close-up-${ticket[1]}-`))
+    );
+    const matches = exact.length || !page ? exact : day.filter(row =>
+      row.sourceId?.startsWith("close-up-search-") && closeUpProgrammeUrl(row.bookingUrl) === page
+    );
     if (matches.length > 1) {
       // There is no safe automatic deletion. Record a failed write for review.
       throw new ScreeningIdentityConflict(`Conflicting Close-Up calendar and ticket rows for ${sourceId}`);

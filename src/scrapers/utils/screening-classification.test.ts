@@ -154,6 +154,13 @@ describe("Close-Up calendar to ticket handoff", () => {
     expect((await match([old], "/film_programmes/show")).duplicate).toEqual(old);
   });
 
+  it("prefers an exact calendar key over another screening on that programme page", async () => {
+    const bookingUrl = "https://www.closeupfilmcentre.com/film_programmes/show";
+    const sibling = { ...search, id: "other", sourceId: "close-up-search-other", bookingUrl };
+    const exact = { ...search, bookingUrl };
+    expect(await match([sibling, exact], bookingUrl)).toMatchObject({ duplicate: exact, promoteSourceId: true });
+  });
+
   it("recognises a retimed ticket while ignoring unrelated rows", async () => {
     const other = { ...ticket, sourceId: "close-up-602441-2026-12-19T16:00:00.000Z" };
     expect(await match([ticket, other])).toMatchObject({ duplicate: ticket, promoteSourceId: true });
