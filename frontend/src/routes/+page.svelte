@@ -9,6 +9,7 @@
 	import { filters } from '$lib/stores/filters.svelte';
 	import { today as todayStore } from '$lib/stores/today.svelte';
 	import { hydrationSafeClock } from '$lib/hydration-clock.svelte';
+	import { missingDates, loadExtraDates } from '$lib/api/programme';
 	import { buildFilmMap } from '$lib/calendar-filter';
 	import { toLondonDateStr, compareFilmsByCalendarPriority } from '$lib/utils';
 	import { toCardScreening } from '$lib/components/calendar/card-shapes';
@@ -27,6 +28,40 @@
 	// matches the server's bucket for bucket — see `$lib/hydration-clock`.
 	const clock = hydrationSafeClock(data.renderedAt);
 
+	const range = $derived(missingDates(data.through, filters.dateFrom ?? clock.today, filters.dateTo));
+	let retry = $state(0);
+	const request = $derived(range && { ...range, retry });
+	type Request = NonNullable<typeof request>;
+	let result = $state.raw<{ request: Request; rows: typeof data.screenings | null } | null>(null);
+	const loading = $derived(request && result?.request !== request);
+	const failed = $derived(request && result?.request === request && result.rows === null);
+	const programme = $derived.by(() => {
+		// A cached page still has useful dates when we cross London midnight.
+		// Keep those visible while fetching the new last day. A reschedule may
+		// place a newer copy of the same screening in the extension.
+		if (!request || result?.request !== request || !result.rows) return data.screenings;
+		const updated = new Set(result.rows.map(row => row.id));
+		return [...data.screenings.filter(row => !updated.has(row.id)), ...result.rows];
+	});
+
+	$effect(() => {
+		const current = request;
+		if (!current) {
+			result = null;
+			return;
+		}
+		const controller = new AbortController();
+		loadExtraDates(current.first, current.last, controller.signal).then(
+			(rows) => {
+				if (!controller.signal.aborted) result = { request: current, rows };
+			},
+			() => {
+				if (!controller.signal.aborted) result = { request: current, rows: null };
+			}
+		);
+		return () => controller.abort();
+	});
+
 	// Group screenings by film + apply filters via the pure helper in
 	// `$lib/calendar-filter`. The helper owns the one-sided-range invariant
 	// warning internally — see calendar-filter.ts.
@@ -44,7 +79,7 @@
 	});
 
 	const filmMap = $derived.by(() =>
-		buildFilmMap(data.screenings, currentFilters, { today: clock.today, now: clock.now })
+		buildFilmMap(programme, currentFilters, { today: clock.today, now: clock.now })
 	);
 
 	// Live film counts for ALL / NEW / REP (every other filter applied), and the
@@ -52,11 +87,12 @@
 	// server render and the first client render both show no counts.
 	const programmeCounts = $derived.by(() => {
 		const count = (programmingTypes: typeof filters.programmingTypes) =>
-			buildFilmMap(data.screenings, { ...currentFilters, programmingTypes }, { today: clock.today, now: clock.now }).size;
+			buildFilmMap(programme, { ...currentFilters, programmingTypes }, { today: clock.today, now: clock.now }).size;
 		return { all: count([]), new: count(['new_release']), rep: count(['repertory']) };
 	});
 	$effect(() => {
-		shell.setCounts(filmMap.size, programmeCounts);
+		if (loading || failed) shell.setCounts(null, null);
+		else shell.setCounts(filmMap.size, programmeCounts);
 		return () => shell.setCounts(null, null);
 	});
 
@@ -115,7 +151,7 @@
 
 	const MIN_FILMS_VISIBLE = 24;
 	const MAX_DAYS_VISIBLE = 7;
-	const visibleDayGroups = $derived.by(() => {
+	const initialDayGroups = $derived.by(() => {
 		const out: typeof dayGroups = [];
 		let filmCount = 0;
 		for (const day of dayGroups) {
@@ -126,6 +162,10 @@
 		}
 		return out;
 	});
+
+	// A new result set starts compact again. Keep every later date reachable.
+	let daysShown = $derived(initialDayGroups.length);
+	const visibleDayGroups = $derived(dayGroups.slice(0, daysShown));
 
 	type PageScreening = (typeof data.screenings)[number];
 
@@ -154,7 +194,7 @@
 
 	let lastTrackedEmpty = false;
 	$effect(() => {
-		if (!browser) return;
+		if (!browser || loading || failed) return;
 		const hasFilters = filters.cinemaIds.length > 0 || filters.dateFrom || filters.formats.length > 0 ||
 			filters.programmingTypes.length > 0 || filters.timeFrom !== null || filters.filmSearch;
 		const isEmpty = filmMap.size === 0;
@@ -227,7 +267,9 @@
 </script>
 
 <div class="sr-only" aria-live="polite" role="status">
-	{#if dayGroups.length === 0}No screenings found{:else}{filmMap.size} films showing{/if}
+	{#if !loading && !failed}
+		{#if dayGroups.length === 0}No screenings found{:else}{filmMap.size} films showing{/if}
+	{/if}
 </div>
 
 <JsonLd data={webSiteSchema()} />
@@ -240,7 +282,13 @@
 ])} />
 
 <div class="page-chrome">
-	{#if visibleDayGroups.length === 0}
+	{#if loading && visibleDayGroups.length === 0}
+		<EmptyState title="Loading screenings…" />
+	{:else if failed && visibleDayGroups.length === 0}
+		<EmptyState title="Couldn’t load these dates" description="Try again or choose another date.">
+			<button type="button" class="clear-filters-btn" onclick={() => retry++}>Try again</button>
+		</EmptyState>
+	{:else if visibleDayGroups.length === 0}
 		<EmptyState
 			title="No screenings found"
 			description={hasActiveFilters ? 'Your filters returned no upcoming screenings.' : 'Check back later — scrapers update daily.'}
@@ -299,6 +347,16 @@
 					{/if}
 			</section>
 		{/each}
+		{#if failed}
+			<button type="button" class="clear-filters-btn" onclick={() => retry++}>Retry loading later dates</button>
+		{:else if loading}
+			<p role="status">Loading later dates…</p>
+		{/if}
+		{#if daysShown < dayGroups.length}
+			<button type="button" class="clear-filters-btn" onclick={() => daysShown += 2}>
+				Show more dates
+			</button>
+		{/if}
 	{/if}
 </div>
 

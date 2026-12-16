@@ -132,8 +132,7 @@ export async function getCinemaById(id: string): Promise<CinemaDetail | null> {
  * Get upcoming screenings for a cinema with film details
  */
 export async function getUpcomingScreeningsForCinema(
-  cinemaId: string,
-  limit = 200
+  cinemaId: string
 ): Promise<CinemaScreening[]> {
   const now = new Date();
 
@@ -169,6 +168,5 @@ export async function getUpcomingScreeningsForCinema(
     .where(
       and(eq(screenings.cinemaId, cinemaId), gte(screenings.datetime, now))
     )
-    .orderBy(screenings.datetime)
-    .limit(limit);
+    .orderBy(screenings.datetime, screenings.id);
 }

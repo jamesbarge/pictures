@@ -18,7 +18,7 @@
 		if (filters.dateFrom === t && filters.dateTo === t) return 'today';
 		const tomorrow = addDaysToDateString(t, 1);
 		if (filters.dateFrom === tomorrow && filters.dateTo === tomorrow) return 'tomorrow';
-		if (filters.dateFrom === t && filters.dateTo === addDaysToDateString(t, 7)) return 'this-week';
+		if (filters.dateFrom === t && filters.dateTo === addDaysToDateString(t, 6)) return 'this-week';
 		return 'custom';
 	});
 

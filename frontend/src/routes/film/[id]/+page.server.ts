@@ -1,3 +1,5 @@
+import { ApiError } from '$lib/api/client';
+import type { Film, Screening } from '$lib/types';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { apiFetch } from '$lib/server/api';
@@ -7,42 +9,11 @@ export const config: Config = {
 	isr: { expiration: 3600, allowQuery: [] }
 };
 
-interface FilmResponse {
-	film: {
-		id: string;
-		title: string;
-		originalTitle: string | null;
-		year: number | null;
-		directors: string[];
-		cast: Array<{ name: string; character?: string }> | null;
-		runtime: number | null;
-		posterUrl: string | null;
-		synopsis: string | null;
-		tagline: string | null;
-		genres: string[];
-		countries: string[];
-		certification: string | null;
-		isRepertory: boolean;
-		contentType: string | null;
-		tmdbId: number | null;
-		imdbId: string | null;
-		letterboxdUrl: string | null;
-		letterboxdRating: number | null;
-		tmdbRating: number | null;
-		createdAt: string;
-		updatedAt: string;
-	};
-	screenings: Array<{
-		id: string;
-		datetime: string;
-		format: string | null;
-		screen: string | null;
-		bookingUrl: string;
-		cinema: {
-			id: string;
-			name: string;
-			shortName: string | null;
-		};
+interface FilmDetailResponse {
+	film: Film;
+	screenings: Array<Pick<Screening, 'id' | 'datetime' | 'format' | 'screen' | 'bookingUrl' | 'availabilityStatus'> & {
+		availabilityCheckedAt?: string | null;
+		cinema: { id: string; name: string; shortName: string | null };
 	}>;
 	meta: { screeningCount: number };
 }
@@ -50,16 +21,13 @@ interface FilmResponse {
 export const load: PageServerLoad = async ({ params, fetch, setHeaders }) => {
 	setHeaders({ 'cache-control': 'public, s-maxage=3600, stale-while-revalidate=86400' });
 
-	let data: FilmResponse;
 	try {
-		data = await apiFetch<FilmResponse>(`/api/films/${params.id}`, fetch);
-	} catch {
-		throw error(404, 'Film not found');
+		return await apiFetch<FilmDetailResponse>(`/api/films/${params.id}`, fetch);
+	} catch (cause) {
+		if (cause instanceof ApiError) {
+			if (cause.status === 400 || cause.status === 404) error(404, 'Film not found');
+			if (cause.status >= 400 && cause.status < 500) error(cause.status, 'Could not load this film');
+		}
+		error(502, 'Could not load this film');
 	}
-
-	return {
-		film: data.film,
-		screenings: data.screenings,
-		meta: data.meta
-	};
 };

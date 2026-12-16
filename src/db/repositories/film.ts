@@ -138,8 +138,7 @@ export async function findByTmdbIds(tmdbIds: number[]): Promise<Array<{
  * Get upcoming screenings for a film with cinema details
  */
 export async function getUpcomingScreeningsForFilm(
-  filmId: string,
-  limit = 100
+  filmId: string
 ): Promise<FilmScreening[]> {
   const now = new Date();
 
@@ -168,6 +167,5 @@ export async function getUpcomingScreeningsForFilm(
     .from(screenings)
     .innerJoin(cinemas, eq(screenings.cinemaId, cinemas.id))
     .where(and(eq(screenings.filmId, filmId), gte(screenings.datetime, now)))
-    .orderBy(screenings.datetime)
-    .limit(limit);
+    .orderBy(screenings.datetime, screenings.id);
 }
