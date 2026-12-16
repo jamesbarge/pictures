@@ -47,7 +47,7 @@ export function dayLabel(from: string | null, to: string | null, today: string):
 	const tomorrow = addDaysToDateString(today, 1);
 	if (from === today && to === today) return 'Today';
 	if (from === tomorrow && to === tomorrow) return 'Tomorrow';
-	if (from === today && to === addDaysToDateString(today, 7)) return 'This week';
+	if (from === today && to === addDaysToDateString(today, 6)) return 'This week';
 	return !to || to === from ? fmtDate(from) : `${fmtDate(from)} to ${fmtDate(to)}`;
 }
 

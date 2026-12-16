@@ -7,6 +7,7 @@ import {
 import {
 	addDaysToDateString,
 	londonDateString,
+	lastLondonDay,
 	londonWeekendRange
 } from '$lib/london-date';
 import type { ParsedIntent } from '$lib/search/parse-query';
@@ -168,7 +169,7 @@ export const filters = {
 			dateTo = weekend.to;
 		} else if (preset === '7days') {
 			dateFrom = todayStr;
-			dateTo = addDaysToDateString(todayStr, 7);
+			dateTo = addDaysToDateString(todayStr, 6);
 		}
 	},
 
@@ -210,7 +211,7 @@ export const filters = {
 			// London-midnight instant; the filters store uses YYYY-MM-DD
 			// strings in London tz. Round-trip via Intl so DST stays sane.
 			dateFrom = parsed.dateFrom ? londonDateString(parsed.dateFrom) : null;
-			dateTo = parsed.dateTo ? londonDateString(parsed.dateTo) : null;
+			dateTo = parsed.dateTo ? lastLondonDay(parsed.dateTo) : null;
 		}
 		if (parsed.timeFrom !== undefined) timeFrom = parsed.timeFrom;
 		if (parsed.timeTo !== undefined) timeTo = parsed.timeTo;

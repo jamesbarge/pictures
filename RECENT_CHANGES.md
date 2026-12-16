@@ -1,3 +1,9 @@
+## 2026-12-16: Restore complete listing windows and distant dates
+**PR**: #890 | **Files**: `frontend/src/lib/api/programme.test.ts`, `frontend/src/lib/api/programme.ts`, `frontend/src/lib/components/filters/DayPills.svelte`, `frontend/src/lib/components/filters/active-choices.test.ts`, `frontend/src/lib/components/filters/active-choices.ts`, `frontend/src/lib/london-date.ts`, `frontend/src/lib/stores/filters.svelte.ts`, `frontend/src/routes/+page.server.ts`, `frontend/src/routes/+page.svelte`, `frontend/src/routes/film/[id]/+page.server.ts`, `frontend/src/routes/film/[id]/+page.ts`, `frontend/src/routes/reachable/+page.server.ts`, `frontend/src/routes/this-weekend/+page.server.ts`, `frontend/src/routes/tonight/+page.server.ts`, `frontend/tests/programme.spec.ts`, `src/db/repositories/cinema.ts`, `src/db/repositories/film.ts`, `src/db/repositories/screening.test.ts`
+- Use the complete bounded screenings response for Tonight, This Weekend and Reachable. Fetch missing London dates when the home calendar goes beyond the initial fortnight.
+- Keep later screenings visible on busy days and make every published date selectable on detail pages.
+
+---
 ## 2026-12-16: Restrict three backend tables to server access
 **PR**: #887 | **Files**: `src/db/migrations/0016_secure_backend_tables.sql`, `src/db/schema/daily-picks.ts`, `src/db/schema/data-issues.ts`, `src/db/schema/enrichment-corrections.ts`
 - Enabled row-level security on `daily_picks`, `data_issues` and `enrichment_corrections` in PostgreSQL and Drizzle.

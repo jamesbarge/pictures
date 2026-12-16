@@ -56,7 +56,7 @@ describe('dayLabel', () => {
 		expect(dayLabel(null, null, TODAY)).toBeNull();
 		expect(dayLabel(TODAY, TODAY, TODAY)).toBe('Today');
 		expect(dayLabel('2026-10-22', '2026-10-22', TODAY)).toBe('Thu 22 Oct');
-		expect(dayLabel(TODAY, '2026-10-22', TODAY)).toBe('This week');
+		expect(dayLabel(TODAY, '2026-10-21', TODAY)).toBe('This week');
 		expect(dayLabel('2026-10-17', '2026-10-18', TODAY)).toBe('Sat 17 Oct to Sun 18 Oct');
 	});
 });
