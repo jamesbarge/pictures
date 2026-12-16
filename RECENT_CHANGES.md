@@ -1,5 +1,5 @@
 ## 2026-12-16: Public repository cleanup and frontend checks
-**PR**: [Repository cleanup](https://github.com/jamesbarge/pictures/pulls?q=is%3Apr+head%3Acodex%2Fpublic-repository-cleanup) | **Files**: [Full notes](changelogs/2026-12-16-public-repository.md)
+**PR**: [#885](https://github.com/jamesbarge/pictures/pull/885) | **Files**: [Full notes](changelogs/2026-12-16-public-repository.md)
 - Documented both apps and the credential-free UI setup. Moved historical planning and older notes out of the active tree with a [permanent archive link](changelogs/README.md).
 - Retired a one-off repair, fixed the Svelte diagnostics, added frontend checks to CI and applied the Next.js patch from #874.
 

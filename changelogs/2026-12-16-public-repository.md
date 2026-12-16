@@ -1,6 +1,6 @@
 # A shorter path from a fresh clone to the programme
 
-**PR**: [Repository cleanup](https://github.com/jamesbarge/pictures/pulls?q=is%3Apr+head%3Acodex%2Fpublic-repository-cleanup)
+**PR**: [#885](https://github.com/jamesbarge/pictures/pull/885)
 **Date**: 2026-12-16
 
 ## Changes
