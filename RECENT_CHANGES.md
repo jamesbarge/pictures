@@ -1,3 +1,9 @@
+## 2026-12-16: Restrict three backend tables to server access
+**PR**: #887 | **Files**: `src/db/migrations/0016_secure_backend_tables.sql`, `src/db/schema/daily-picks.ts`, `src/db/schema/data-issues.ts`, `src/db/schema/enrichment-corrections.ts`
+- Enabled row-level security on `daily_picks`, `data_issues` and `enrichment_corrections` in PostgreSQL and Drizzle.
+- Removed direct client access. The homepage still gets its daily picks through `/api/sleepers`.
+
+---
 ## 2026-11-29: Spot-check fixes: Arzner scraper, Dial Code Santa Claus, stale rows removed
 **PR**: #861 | **Files**: `src/scrapers/cinemas/arzner.ts`, `src/scrapers/cinemas/arzner.test.ts`, `src/scrapers/registry.ts`, `src/scrapers/task-registry.ts`, `src/config/cinema-registry.ts`, `src/scrapers/utils/film-title-cleaner.ts`, `scripts/lcut-gapfill.test.ts`, `.claude/data-check-learnings.json`, `src/scrapers/SCRAPING_PLAYBOOK.md`
 - 30 venue-day spot checks against the cinemas' own sites: 92 of 93 screenings correct. Found 1 stale row, 1 wrong film and 2 missing Arzner shows.
@@ -148,36 +154,5 @@
 - `scrape-progress`, `scrape-checkpoint` and `scrape-run-summary` now share one `atomicWrite` with the same pid+counter temp names. A progress stamp after `tmp/` is deleted mid-run now succeeds on the first write.
 - `db:classify-events` drops the 13 s per-film sleep left from the Gemini rate limit; the classifier is pure regex.
 - 66 files, about 1,560 net lines removed. 2,502 tests pass, lint 0 errors / 61 warnings, tsc clean.
-
----
-
-## 2026-10-04: Remove the legacy React site from the root Next.js app
-**PR**: #787 | **Files**: `next.config.ts`, `src/app/layout.tsx`, `public/robots.txt`, `.github/workflows/test.yml`, `package.json`
-- api.pictures.london now serves only the API, the admin dashboard and Clerk sign-in. The 16 legacy page routes, 82 React components, the zustand stores, 7 hooks and the helpers only they used are deleted: 190 files and about 32,700 lines.
-- Legacy page URLs return a 308 to the same path on pictures.london; `/cinemas/:slug/tonight`, `/directors/:id` and `/seasons/:slug` go to the nearest parent page. `robots.txt` disallows all crawling of the API host.
-- 15 dependencies leave package.json (react-query, zustand, posthog-js, Vercel Analytics, Google Maps, Testing Library, `@playwright/test` and others), and 57 packages leave the lockfile.
-- The required "E2E Tests" check builds the root app with `npm run build`. The old job skipped itself without a database secret and reported green.
-
----
-
-## 2026-10-04: Delete 72 finished one-shot scripts
-**PR**: #786 | **Files**: `scripts/`, `src/scripts/`, `scripts/audit/`, `src/db/`, `scripts/destructive-script-guards.test.ts`, `scripts/data-check.ts`
-- Deleted 72 scripts (10,867 lines) that no npm script, workflow, slash command or import reaches: the `/goal` measurement family (10), May incident probes (14), screening-dedupe one-shots made unreachable by the `(cinema_id, source_id)` unique index or the report-only proximity policy (6), row-pinned repairs (9), search/BST verification harnesses (6), other stale top-level scripts (5), unwired `src/scripts` one-shots (6), the React-era front-end audit suite and two April audits (9), and hand-rolled `src/db` runners and seeds (7).
-- `destructive-script-guards.test.ts` moves the 18 deleted destructive scripts into its absence list, so none can come back unnoticed.
-- Small reuses: `data-check.ts` uses the shared `levenshteinSimilarity`, `CHROME_USER_AGENT_FULL` and `AbortSignal.timeout`; `dedup-judgement/run.ts` uses `mapConcurrent`, which stops pulling new pairs after the first failure.
-- Every remaining `npm run` command still works. `npm run reconcile:plan` / `reconcile:apply` cover future phantom-screening cleanup, and `npm run db:seed` covers seeding.
-
----
-
-## 2026-10-16: New-filter poster test survives repeated cards late in the evening
-**PR**: #825 | **Files**: `frontend/test-all.spec.ts`
-- The "persisted New filter renders matching posters and titles" test required the first five cards to have five different titles. After about 21:00 today has fewer than five New films left, so the first five cards run on into tomorrow's section and repeat titles, and Frontend E2E failed on every PR until midnight.
-- The check now asserts that no title shows two different posters, which is the render glitch it was there to catch. The persisted-filter comparison after reload is unchanged.
-
----
-## 2026-10-04: Remove Gemini-dependent code
-**PR**: #785 | **Files**: `src/lib/gemini.ts`, `src/agents/run-agents.ts`, `src/app/admin/agents/`, `src/app/api/admin/anomalies/verify/`, `src/scrapers/pipeline.ts`, `scripts/audit-and-fix-upcoming.ts`, `scripts/data-check.ts`, `package.json`
-- Deleted the Gemini client and everything that called it: the scraper-health, link-validator and fallback enrichment agents, the `/admin/agents` page and routes, AI Verify, the data-quality enrichment route, the `ENABLE_AGENTS` pipeline hook and the Stagehand booking verifier. About 4,985 lines go, plus 249 lockfile packages including `@google/genai`.
-- `npm run agents:enrich` (DeepSeek) now runs without a Gemini key check. `agents:links`, `agents:health` and `agents:fallback-enrich` are removed, and `audit:fix-upcoming` drops its fallback pass, so its passes run 1 to 7.
 
 ---

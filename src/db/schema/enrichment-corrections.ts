@@ -111,4 +111,4 @@ export const enrichmentCorrections = pgTable("enrichment_corrections", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}).enableRLS();
