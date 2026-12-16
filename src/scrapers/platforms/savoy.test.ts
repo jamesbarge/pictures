@@ -71,6 +71,18 @@ describe("parseSavoyEvents (Rio config)", () => {
     expect(s[1].runtime).toBe(167); // parsed from the string "167"
   });
 
+  it("preserves sell-outs even when sales are open and requires evidence to reopen", async () => {
+    const Performances = [
+      { IsSoldOut: "Y", IsOpenForSale: true },
+      { IsSoldOut: "N", IsOpenForSale: true },
+      { IsSoldOut: "N", IsOpenForSale: false },
+      {},
+    ].map((flags, i) => ({ StartDate: "2026-07-20", StartTime: `1${i}00`, ...flags }));
+    const html = page(JSON.stringify({ Events: [{ ID: 3, Title: "Stalker", Performances }] }));
+    const rows = await parseSavoyEvents(html, RIO, NOW);
+    expect(rows.map(s => s.availabilityStatus)).toEqual(["sold_out", "available", undefined, undefined]);
+  });
+
   it("throws when the var Events blob is missing (never empty-as-success)", async () => {
     await expect(
       parseSavoyEvents("<html><body>no data here</body></html>", RIO, NOW),

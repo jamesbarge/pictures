@@ -48,6 +48,7 @@ export interface FilmScreening {
   bookingUrl: string;
   isFestivalScreening: boolean;
   availabilityStatus: string | null;
+  availabilityCheckedAt: Date | null;
   hasSubtitles: boolean;
   hasAudioDescription: boolean;
   isRelaxedScreening: boolean;
@@ -152,6 +153,7 @@ export async function getUpcomingScreeningsForFilm(
       bookingUrl: screenings.bookingUrl,
       isFestivalScreening: screenings.isFestivalScreening,
       availabilityStatus: screenings.availabilityStatus,
+      availabilityCheckedAt: screenings.availabilityCheckedAt,
       hasSubtitles: screenings.hasSubtitles,
       hasAudioDescription: screenings.hasAudioDescription,
       isRelaxedScreening: screenings.isRelaxedScreening,

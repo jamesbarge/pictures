@@ -8,13 +8,14 @@
 
 import { db } from "@/db";
 import { films, screenings as screeningsTable } from "@/db/schema";
-import { eq, and, gte, lte } from "drizzle-orm";
+import { eq, and, gte, lte, like, sql } from "drizzle-orm";
 import {
   classifyEvent,
   likelyNeedsClassification,
 } from "@/lib/event-classifier";
 import type { EventType, ScreeningFormat } from "@/types/screening";
-import type { RawScreening } from "../types";
+import { ScreeningIdentityConflict, type RawScreening } from "../types";
+import { closeUpProgrammeUrl } from "./url";
 import { listingEventNote, programmeStrandNote } from "./film-title-cleaner";
 
 // ============================================================================
@@ -144,6 +145,7 @@ interface DuplicateCheckResult {
   duplicate: typeof screeningsTable.$inferSelect | null;
   /** Whether this screening should be skipped (same time, different filmId but same normalized title). */
   shouldSkip: boolean;
+  promoteSourceId?: boolean;
 }
 
 /**
@@ -165,7 +167,9 @@ export async function checkForDuplicate(
   cinemaId: string,
   datetime: Date,
   normalizeTitle: (title: string) => string,
-  sourceId?: string
+  sourceId?: string,
+  previousSourceId?: string,
+  calendarUrl?: string
 ): Promise<DuplicateCheckResult> {
   // Layer 0: same (cinemaId, sourceId) regardless of filmId or datetime.
   //
@@ -189,6 +193,37 @@ export async function checkForDuplicate(
 
     if (bySource) {
       return { duplicate: bySource, shouldSkip: false };
+    }
+  }
+
+  // Close-Up embeds the time in its ticket ID and previously announced
+  // shows under calendar keys. Check both before the film/time composite:
+  // accepting either in isolation can hide a collision with the other.
+  if (cinemaId === "close-up-cinema" && sourceId && previousSourceId) {
+    const ticket = /^close-up-([0-9]+)-/.exec(sourceId);
+    const page = closeUpProgrammeUrl(calendarUrl);
+    const day = await db.select().from(screeningsTable).where(and(
+      eq(screeningsTable.cinemaId, cinemaId),
+      like(screeningsTable.sourceId, "close-up-%"),
+      sql`(${screeningsTable.datetime} AT TIME ZONE 'Europe/London')::date =
+          (${datetime.toISOString()}::timestamptz AT TIME ZONE 'Europe/London')::date`
+    ));
+    // Resolve the calendar and ticket independently. A known ticket can
+    // still collide with a retitled calendar row. The scraper only supplies
+    // a page for a single incoming show, and an exact calendar key wins.
+    const hasCalendarKey = day.some(row => row.sourceId === previousSourceId);
+    const matches = day.filter(row =>
+      row.sourceId === previousSourceId ||
+      (ticket && row.sourceId?.startsWith(`close-up-${ticket[1]}-`)) ||
+      (!hasCalendarKey && page && row.sourceId?.startsWith("close-up-search-") &&
+        closeUpProgrammeUrl(row.bookingUrl) === page)
+    );
+    if (matches.length > 1) {
+      // There is no safe automatic deletion. Record a failed write for review.
+      throw new ScreeningIdentityConflict(`Conflicting Close-Up calendar and ticket rows for ${sourceId}`);
+    }
+    if (matches.length === 1) {
+      return { duplicate: matches[0], shouldSkip: false, promoteSourceId: true };
     }
   }
 

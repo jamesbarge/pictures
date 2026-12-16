@@ -223,10 +223,11 @@ export function releaseYearHint(scraperYear?: number): number | undefined {
     : undefined;
 }
 
-/** True when the scraper's release year and the film's known year are more than a year apart. */
-export function yearConflicts(film: Pick<FilmRecord, "year">, scraperYear?: number): boolean {
+/** Require fresh evidence for an undated TMDB identity when the venue supplies a release year. */
+export function yearConflicts(film: Pick<FilmRecord, "year"> & Partial<Pick<FilmRecord, "tmdbId">>, scraperYear?: number): boolean {
   const hint = releaseYearHint(scraperYear);
-  return hint !== undefined && film.year != null && Math.abs(film.year - hint) > 1;
+  if (hint === undefined) return false;
+  return film.year == null ? film.tmdbId != null : Math.abs(film.year - hint) > 1;
 }
 
 /**
@@ -362,9 +363,9 @@ export async function matchAndCreateFromTMDB(
     return null;
   }
 
-  // The year-conflict path in getOrCreateFilm only wants a film the scraper's
-  // year vouches for; anything else keeps the cached film it already had.
-  if (requireYearAgreement && yearHint !== undefined && Math.abs(match.year - yearHint) > 1) {
+  // Festival and general release dates may span adjacent years.
+  if (requireYearAgreement && yearHint !== undefined &&
+      (!Number.isInteger(match.year) || Math.abs(match.year - yearHint) > 1)) {
     return null;
   }
 
@@ -486,7 +487,8 @@ export async function createFilmWithoutTMDB(
   matchingTitle: string,
   scraperYear?: number,
   scraperDirector?: string,
-  scraperPosterUrl?: string
+  scraperPosterUrl?: string,
+  skipPosterSearch = false
 ): Promise<string> {
   // Sanitize scraperYear: many scrapers send the SCREENING year (the year the
   // screening takes place) when they can't extract a true release year. That
@@ -509,7 +511,7 @@ export async function createFilmWithoutTMDB(
   if (scraperPosterUrl) {
     posterUrl = scraperPosterUrl;
     console.log(`[Pipeline] Using scraper-provided poster`);
-  } else {
+  } else if (!skipPosterSearch) {
     posterUrl = await findPosterFromService({
       title: matchingTitle,
       year: cleanYear,
@@ -606,9 +608,17 @@ export async function tryUpdatePoster(
   year: number | null,
   imdbId: string | null,
   tmdbId: number | null,
-  scraperPosterUrl?: string
+  scraperPosterUrl?: string,
+  venueOnly = false
 ): Promise<void> {
   try {
+    if (venueOnly) {
+      if (scraperPosterUrl) {
+        await db.update(films).set({ posterUrl: scraperPosterUrl, updatedAt: new Date() })
+          .where(eq(films.id, filmId));
+      }
+      return;
+    }
     const posterService = getPosterService();
     const result = await posterService.findPoster({
       title,

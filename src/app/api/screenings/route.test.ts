@@ -106,7 +106,8 @@ describe("Screenings API", () => {
         eventDescription: null,
         bookingUrl: "https://example.com/book",
         isFestivalScreening: false,
-        availabilityStatus: null,
+        availabilityStatus: "sold_out",
+        availabilityCheckedAt: new Date("2026-04-23T18:00:00Z"),
         hasSubtitles: false,
         hasAudioDescription: false,
         isRelaxedScreening: false,
@@ -137,6 +138,9 @@ describe("Screenings API", () => {
 
     expect(response.status).toBe(200);
     const data = await response.json();
+    expect(data.screenings[0]).toMatchObject({
+      availabilityStatus: "sold_out", availabilityCheckedAt: "2026-04-23T18:00:00.000Z",
+    });
     expect(data.screenings[0].film.tmdbPopularity).toBe(73.5);
   });
 });

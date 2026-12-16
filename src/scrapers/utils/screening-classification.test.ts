@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { classifyScreening } from "./screening-classification";
+import { checkForDuplicate, classifyScreening } from "./screening-classification";
 
 describe("classifyScreening: scraper-supplied event type", () => {
   it("marks a scraper's relaxed event type as a relaxed screening", async () => {
@@ -125,5 +125,60 @@ describe("classifyScreening: accessibility in the title", () => {
 
     expect(metadata.format).toBe("imax");
     expect(metadata.hasSubtitles).toBe(true);
+  });
+});
+
+const query = vi.hoisted(() => vi.fn());
+vi.mock("@/db", () => ({
+  db: { select: () => ({ from: () => ({ where: () => {
+    const rows = query();
+    return Object.assign(rows, { limit: () => rows });
+  } }) }) },
+}));
+
+describe("Close-Up calendar to ticket handoff", () => {
+  const search = { id: "calendar", filmId: "old-film", sourceId: "close-up-search-day-title" };
+  const ticket = { id: "ticket", filmId: "film", sourceId: "close-up-60244-2026-12-19T16:00:00.000Z" };
+  const match = (rows: unknown[], page?: string) => {
+    query.mockResolvedValueOnce([]).mockResolvedValueOnce(rows);
+    return checkForDuplicate("film", "close-up-cinema", new Date("2026-12-19T16:30Z"),
+      s => s, "close-up-60244-2026-12-19T16:30:00.000Z", search.sourceId, page);
+  };
+
+  it("promotes a calendar row when a ticket ID and corrected film arrive together", async () => {
+    expect(await match([search])).toMatchObject({ duplicate: search, promoteSourceId: true });
+  });
+
+  it("compares the programme page despite a changed time, trailing slash and query string", async () => {
+    const old = { ...search, sourceId: "close-up-search-earlier", bookingUrl: "https://www.closeupfilmcentre.com/film_programmes/show/?x=1" };
+    expect((await match([old], "/film_programmes/show")).duplicate).toEqual(old);
+  });
+
+  it("prefers an exact calendar key over another screening on that programme page", async () => {
+    const bookingUrl = "https://www.closeupfilmcentre.com/film_programmes/show";
+    const sibling = { ...search, id: "other", sourceId: "close-up-search-other", bookingUrl };
+    const exact = { ...search, bookingUrl };
+    expect(await match([sibling, exact], bookingUrl)).toMatchObject({ duplicate: exact, promoteSourceId: true });
+  });
+
+  it("recognises a retimed ticket while ignoring unrelated rows", async () => {
+    const other = { ...ticket, sourceId: "close-up-602441-2026-12-19T16:00:00.000Z" };
+    expect(await match([ticket, other])).toMatchObject({ duplicate: ticket, promoteSourceId: true });
+  });
+
+  it("flags a retimed ticket when the calendar title also changed", async () => {
+    const bookingUrl = "https://www.closeupfilmcentre.com/film_programmes/show";
+    const retitled = { ...search, sourceId: "close-up-search-day-new-title", bookingUrl };
+    await expect(match([ticket, retitled], bookingUrl)).rejects.toThrow("Conflicting Close-Up");
+  });
+
+  it("ignores a different calendar row when the incoming page is shared", async () => {
+    const sibling = { ...search, sourceId: "close-up-search-day-other", bookingUrl: "/film_programmes/show" };
+    // The scraper omits calendarUrl for a programme with multiple incoming shows.
+    expect(await match([ticket, sibling])).toMatchObject({ duplicate: ticket, promoteSourceId: true });
+  });
+
+  it("surfaces a collision between an old ticket and a new calendar row for review", async () => {
+    await expect(match([search, ticket])).rejects.toThrow("Conflicting Close-Up");
   });
 });
