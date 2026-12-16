@@ -1,3 +1,9 @@
+## 2026-12-16: Schedule listing collection and verify publication
+**PR**: #888 | **Files**: `.github/workflows/programme.yml`, `src/lib/jobs/scrape-all.ts`, `src/scrapers/SCRAPING_PLAYBOOK.md`, `src/scripts/refresh-programme.test.ts`, `src/scripts/refresh-programme.ts`
+- Collect twice daily outside HTTP requests. Check each active direct venue against actual upcoming writes in a separate read-only run.
+- Fail the check when a branch goes missing, fails, loses writes or reports zero over an existing programme.
+
+---
 ## 2026-12-16: Restore complete listing windows and distant dates
 **PR**: #890 | **Files**: `frontend/src/lib/api/programme.test.ts`, `frontend/src/lib/api/programme.ts`, `frontend/src/lib/components/filters/DayPills.svelte`, `frontend/src/lib/components/filters/active-choices.test.ts`, `frontend/src/lib/components/filters/active-choices.ts`, `frontend/src/lib/london-date.ts`, `frontend/src/lib/stores/filters.svelte.ts`, `frontend/src/routes/+page.server.ts`, `frontend/src/routes/+page.svelte`, `frontend/src/routes/film/[id]/+page.server.ts`, `frontend/src/routes/film/[id]/+page.ts`, `frontend/src/routes/reachable/+page.server.ts`, `frontend/src/routes/this-weekend/+page.server.ts`, `frontend/src/routes/tonight/+page.server.ts`, `frontend/tests/programme.spec.ts`, `src/db/repositories/cinema.ts`, `src/db/repositories/film.ts`, `src/db/repositories/screening.test.ts`
 - Use the complete bounded screenings response for Tonight, This Weekend and Reachable. Fetch missing London dates when the home calendar goes beyond the initial fortnight.
