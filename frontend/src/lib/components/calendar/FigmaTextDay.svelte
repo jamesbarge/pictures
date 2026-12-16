@@ -195,10 +195,11 @@
 		.text-thead,
 		.text-row {
 			padding: 8px 10px;
-			column-gap: 8px;
+			/* The time already has breathing room within its 48px column. */
+			column-gap: 0;
 		}
 		.text-thead { grid-template-columns: 48px max-content minmax(0, 1fr); }
-		.separator { display: inline; margin: 0 4px 0 -4px; }
+		.separator { display: inline; margin: 0 4px; }
 		.text-row {
 			grid-template-columns: 48px minmax(0, 1fr);
 			align-items: start;
@@ -206,6 +207,11 @@
 		}
 		.hide-sm { display: none; }
 		.cell { font-size: 13px; }
+		.cell.title {
+			/* Keep small bold type consistent across platforms with different font hinting. */
+			text-rendering: geometricPrecision;
+			letter-spacing: -0.025em;
+		}
 		.cell.title,
 		.cell.cinema {
 			white-space: normal;
