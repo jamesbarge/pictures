@@ -66,6 +66,7 @@ export async function GET(
         eventDescription: screenings.eventDescription,
         bookingUrl: screenings.bookingUrl,
         availabilityStatus: screenings.availabilityStatus,
+        availabilityCheckedAt: screenings.availabilityCheckedAt,
         // Festival-specific metadata
         festivalSection: festivalScreenings.festivalSection,
         isPremiere: festivalScreenings.isPremiere,

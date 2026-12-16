@@ -129,3 +129,22 @@ describe("getScreeningsBySeason", () => {
     expect(Array.isArray(result.screenings)).toBe(true);
   });
 });
+
+describe("detail page coverage", () => {
+  it("returns all upcoming dates for a single film or cinema, including ties", async () => {
+    const { db } = await import("@/db");
+    const { getUpcomingScreeningsForFilm } = await import("./film");
+    const { getUpcomingScreeningsForCinema } = await import("./cinema");
+    const { screenings } = await import("@/db/schema");
+    for (const lookup of [getUpcomingScreeningsForFilm, getUpcomingScreeningsForCinema]) {
+      const rows = Array.from({ length: 1225 }, (_, id) => ({ id: String(id) }));
+      const query = createQueryChain();
+      query.then = (resolve: (rows: unknown[]) => unknown) => resolve(rows);
+      query.limit = (count: number) => rows.slice(0, count);
+      vi.mocked(db.select).mockReturnValueOnce(query as never);
+      expect(await lookup("one")).toEqual(rows);
+      expect(query.where).toHaveBeenCalled();
+      expect(query.orderBy).toHaveBeenCalledWith(screenings.datetime, screenings.id);
+    }
+  });
+});

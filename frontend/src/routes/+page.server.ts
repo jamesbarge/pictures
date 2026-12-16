@@ -1,3 +1,4 @@
+import { addDaysToDateString, londonDateString, londonDateTime } from '$lib/london-date';
 import { apiFetch, slimScreening, type ApiScreening } from '$lib/server/api';
 import type { Config } from '@sveltejs/adapter-vercel';
 import type { PageServerLoad } from './$types';
@@ -17,8 +18,9 @@ export const load: PageServerLoad = async ({ fetch, setHeaders }) => {
 	// Trim initial payload to a 14-day window. Filter UI defaults to a near-term
 	// view, and trimming halves transfer size + JSON parse time on the homepage
 	// LCP path. Films further out are still reachable via /search and date filters.
-	const end = new Date();
-	end.setDate(end.getDate() + 14);
+	const today = londonDateString(new Date());
+	const through = addDaysToDateString(today, 13);
+	const end = new Date(londonDateTime(addDaysToDateString(through, 1)).getTime() - 1);
 
 	// THE SLEEPER rides along in parallel — one extra round trip on the LCP path
 	// would be a real cost, concurrency makes it free.
@@ -40,6 +42,7 @@ export const load: PageServerLoad = async ({ fetch, setHeaders }) => {
 		// screenings against this value until hydration commits so the first
 		// client render matches the server's. See `$lib/hydration-clock`.
 		renderedAt: Date.now(),
+		through,
 		// THE SLEEPER: London date -> filmId, covering the whole 14-day window
 		// rather than just today.
 		//

@@ -1,3 +1,4 @@
+import { programmePath } from '$lib/api/programme';
 import { apiFetch, slimScreening, type ApiScreening } from '$lib/server/api';
 import {
 	addDaysToDateString,
@@ -19,7 +20,7 @@ export const load: PageServerLoad = async ({ fetch, setHeaders }) => {
 	const end = new Date(londonDateTime(addDaysToDateString(endDate, 1)).getTime() - 1);
 
 	const data = await apiFetch<{ screenings: ApiScreening[] }>(
-		`/api/screenings?startDate=${start.toISOString()}&endDate=${end.toISOString()}&limit=200`,
+		programmePath(start, end),
 		fetch
 	);
 

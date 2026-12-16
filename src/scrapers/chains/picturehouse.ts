@@ -179,7 +179,7 @@ interface PicturehouseShowTime {
   SessionId: string;
   ScreenName: string;
   SessionAttributesNames: string[]; // ["2D", "Audio D"]
-  SoldoutStatus: number; // 0 = available, 1 = sold out
+  SoldoutStatus?: number | null; // 0 = available, 1 = sold out
   date_f: string; // "2025-12-21"
   time: string; // "18:30"
   attributes?: Array<{
@@ -255,9 +255,6 @@ export class PicturehouseScraper implements ChainScraper {
         const datetime = parseUKLocalDateTime(showTime.Showtime);
         if (isNaN(datetime.getTime())) continue;
 
-        // Skip sold out screenings (optional - might want to show them)
-        // if (showTime.SoldoutStatus === 1) continue;
-
         // Detect format from SessionAttributesNames
         let format: string | undefined;
         const attrs = showTime.SessionAttributesNames || [];
@@ -303,7 +300,8 @@ export class PicturehouseScraper implements ChainScraper {
           eventDescription,
           sourceId: `picturehouse-${venue.id}-${showTime.SessionId}`,
           // Availability status from API: 0 = available, 1 = sold out
-          availabilityStatus: showTime.SoldoutStatus === 1 ? "sold_out" : "available",
+          availabilityStatus: showTime.SoldoutStatus === 1 ? "sold_out"
+            : showTime.SoldoutStatus === 0 ? "available" : undefined,
         });
       }
     }

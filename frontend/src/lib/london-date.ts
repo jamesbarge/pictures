@@ -149,3 +149,8 @@ export function londonWeekendRange(
 	const from = addDaysToDateString(today, saturdayOffset);
 	return { from, to: addDaysToDateString(from, 1) };
 }
+
+/** The search parser ends ranges at exclusive midnight. Calendar filters include both days. */
+export function lastLondonDay(exclusiveEnd: Date): string {
+	return londonDateString(new Date(exclusiveEnd.getTime() - 1));
+}

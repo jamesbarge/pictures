@@ -1,3 +1,4 @@
+import { ticketFields, type TicketObservation } from '$lib/tickets';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { apiFetch } from '$lib/server/api';
@@ -17,7 +18,7 @@ interface FestivalResponse {
 		endDate: string;
 		status: string;
 	};
-	screenings?: Array<{
+	screenings?: Array<TicketObservation & {
 		id: string;
 		datetime: string;
 		format: string | null;
@@ -54,6 +55,7 @@ export const load: PageServerLoad = async ({ params, fetch, setHeaders }) => {
 			id: s.id,
 			datetime: s.datetime,
 			format: s.format,
+			...ticketFields(s),
 			bookingUrl: s.bookingUrl,
 			film: { ...s.film, genres: [] as string[] },
 			cinema: s.cinema

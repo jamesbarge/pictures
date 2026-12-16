@@ -4,6 +4,24 @@
 - Fail the check when a branch goes missing, fails, loses writes or reports zero over an existing programme.
 
 ---
+## 2026-12-16: Restore complete listing windows and distant dates
+**PR**: #890 | **Files**: `frontend/src/lib/api/programme.test.ts`, `frontend/src/lib/api/programme.ts`, `frontend/src/lib/components/filters/DayPills.svelte`, `frontend/src/lib/components/filters/active-choices.test.ts`, `frontend/src/lib/components/filters/active-choices.ts`, `frontend/src/lib/london-date.ts`, `frontend/src/lib/stores/filters.svelte.ts`, `frontend/src/routes/+page.server.ts`, `frontend/src/routes/+page.svelte`, `frontend/src/routes/film/[id]/+page.server.ts`, `frontend/src/routes/film/[id]/+page.ts`, `frontend/src/routes/reachable/+page.server.ts`, `frontend/src/routes/this-weekend/+page.server.ts`, `frontend/src/routes/tonight/+page.server.ts`, `frontend/tests/programme.spec.ts`, `src/db/repositories/cinema.ts`, `src/db/repositories/film.ts`, `src/db/repositories/screening.test.ts`
+- Use the complete bounded screenings response for Tonight, This Weekend and Reachable. Fetch missing London dates when the home calendar goes beyond the initial fortnight.
+- Keep later screenings visible on busy days and make every published date selectable on detail pages.
+
+---
+## 2026-12-16: Keep sold-out shows visible and label ticket checks
+**PR**: #891 | **Files**: `frontend/src/lib/components/calendar/FigmaFilmCard.svelte`, `frontend/src/lib/components/calendar/FigmaTextDay.svelte`, `frontend/src/lib/components/calendar/FilmCard.svelte`, `frontend/src/lib/components/calendar/card-shapes.ts`, `frontend/src/lib/components/reachable/ReachableResults.svelte`, `frontend/src/lib/server/api.ts`, `frontend/src/lib/tickets.test.ts`, `frontend/src/lib/tickets.ts`, `frontend/src/lib/travel-time.test.ts`, `frontend/src/lib/travel-time.ts`, `frontend/src/lib/types/screening.ts`, `frontend/src/routes/cinemas/[slug]/+page.server.ts`, `frontend/src/routes/cinemas/[slug]/+page.svelte`, `frontend/src/routes/festivals/[slug]/+page.server.ts`, `frontend/src/routes/festivals/[slug]/+page.svelte`, `frontend/src/routes/film/[id]/+page.svelte`, `frontend/src/routes/reachable/+page.server.ts`, `src/app/api/festivals/[slug]/route.ts`, `src/app/api/screenings/route.test.ts`, `src/db/repositories/cinema.ts`, `src/db/repositories/film.ts`, `src/db/repositories/screening.ts`, `src/scrapers/SCRAPING_PLAYBOOK.md`, `src/scrapers/chains/curzon.test.ts`, `src/scrapers/chains/curzon.ts`, `src/scrapers/chains/picturehouse.test.ts`, `src/scrapers/chains/picturehouse.ts`, `src/scrapers/cinemas/lexi.test.ts`, `src/scrapers/cinemas/lexi.ts`, `src/scrapers/pipeline-audit-integration.test.ts`, `src/scrapers/pipeline.ts`, `src/scrapers/platforms/savoy.test.ts`, `src/scrapers/platforms/savoy.ts`
+- Carry explicit availability and its observation time through the programme, film, cinema and festival responses. Preserve Lexi sell-outs, interpret Savoy, Picturehouse and Curzon flags and keep insert, duplicate and conflict updates consistent.
+- A missing status cannot silently reopen a sold-out show.
+
+---
+## 2026-12-16: Use venue release credits to separate same-title films
+**PR**: #889 | **Files**: `data/enrichment/programme-credits.json`, `src/scrapers/SCRAPING_PLAYBOOK.md`, `src/scrapers/cinemas/close-up.test.ts`, `src/scrapers/cinemas/close-up.ts`, `src/scrapers/cinemas/prince-charles-capture-replay.test.ts`, `src/scrapers/cinemas/prince-charles.ts`, `src/scrapers/pipeline-namesake-years.test.ts`, `src/scrapers/pipeline.ts`, `src/scrapers/types.ts`, `src/scrapers/utils/film-matching.ts`, `src/scrapers/utils/screening-classification.test.ts`, `src/scrapers/utils/screening-classification.ts`, `src/scrapers/utils/url.ts`
+- Extract the Prince Charles release year, runtime and director from separate Jacro fields. Carry reviewed Close-Up credits only for the matching programme page and title.
+- Correct the identity on the next successful observation without a global title merge.
+
+---
 ## 2026-12-16: Restrict three backend tables to server access
 **PR**: #887 | **Files**: `src/db/migrations/0016_secure_backend_tables.sql`, `src/db/schema/daily-picks.ts`, `src/db/schema/data-issues.ts`, `src/db/schema/enrichment-corrections.ts`
 - Enabled row-level security on `daily_picks`, `data_issues` and `enrichment_corrections` in PostgreSQL and Drizzle.

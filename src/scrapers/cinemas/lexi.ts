@@ -12,6 +12,7 @@
  */
 
 import type { RawScreening, ScraperConfig, CinemaScraper } from "../types";
+import { savoyAvailability } from "../platforms/savoy";
 import { CHROME_USER_AGENT } from "../constants";
 import { checkHealth } from "../utils/health-check";
 import { ukLocalToUTC } from "../utils/date-parser";
@@ -175,6 +176,20 @@ export class LexiScraper implements CinemaScraper {
     }
   }
 
+  private bookingLink(performanceLink?: string, filmLink?: string): string {
+    const base = this.config.baseUrl + "/TheLexiCinema.dll/";
+    for (const raw of [performanceLink, filmLink]) {
+      if (typeof raw !== "string" || !raw.trim()) continue;
+      try {
+        const url = new URL(raw, base);
+        if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+      } catch {
+        // One malformed link should not discard the rest of the programme.
+      }
+    }
+    return base + "Home";
+  }
+
   private extractScreenings(films: LexiEvent[]): RawScreening[] {
     const screenings: RawScreening[] = [];
     const now = new Date();
@@ -185,9 +200,10 @@ export class LexiScraper implements CinemaScraper {
       const cleanedTitle = this.cleanTitle(film.Title);
 
       for (const perf of film.Performances) {
-        // Skip sold out or closed for sale
-        if (perf.IsSoldOut === "Y") continue;
-        if (!perf.IsOpenForSale) continue;
+        const availabilityStatus = savoyAvailability(perf);
+        // A published sell-out is still a showing. Keep the existing exclusion
+        // of other closed performances, which may be private or cancelled.
+        if (!perf.IsOpenForSale && availabilityStatus !== "sold_out") continue;
 
         // Parse datetime from StartDate + StartTime
         const datetime = this.parseDateTime(perf.StartDate, perf.StartTime);
@@ -196,15 +212,13 @@ export class LexiScraper implements CinemaScraper {
         // Skip past screenings
         if (datetime < now) continue;
 
-        // Build booking URL
-        const bookingUrl = perf.URL.startsWith("http")
-          ? perf.URL
-          : this.config.baseUrl + "/TheLexiCinema.dll/" + perf.URL;
+        const bookingUrl = this.bookingLink(perf.URL, film.URL);
 
         screenings.push({
           filmTitle: cleanedTitle,
           datetime,
           bookingUrl,
+          availabilityStatus,
           sourceId: "lexi-" + film.ID + "-" + perf.ID,
         });
       }

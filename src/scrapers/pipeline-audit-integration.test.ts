@@ -6,6 +6,8 @@ import type { SQL } from "drizzle-orm";
 const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   inserted: vi.fn(),
+  conflict: vi.fn(),
+  duplicate: vi.fn(),
   updated: vi.fn(),
   phase: vi.fn(),
 }));
@@ -14,7 +16,10 @@ vi.mock("@/db", () => ({
   db: {
     execute: mocks.execute,
     insert: () => ({ values: (values: unknown) => ({
-      onConflictDoUpdate: async () => { mocks.inserted(values); },
+      onConflictDoUpdate: async ({ set }: { set: unknown }) => {
+        mocks.inserted(values);
+        mocks.conflict(set);
+      },
     }) }),
     update: () => ({ set: (values: unknown) => ({
       where: async () => { mocks.updated(values); },
@@ -48,7 +53,7 @@ vi.mock("./utils/film-matching", () => ({
 }));
 vi.mock("./utils/screening-classification", () => ({
   classifyScreening: async () => ({}),
-  checkForDuplicate: async () => ({ duplicate: null, shouldSkip: false }),
+  checkForDuplicate: mocks.duplicate,
 }));
 vi.mock("./seasons/season-linker", () => ({ linkFilmToMatchingSeasons: async () => 0 }));
 
@@ -69,11 +74,38 @@ beforeEach(() => {
   mocks.execute.mockReset().mockResolvedValue([{ count: 1 }]);
   mocks.inserted.mockClear();
   mocks.updated.mockClear();
+  mocks.conflict.mockClear();
+  mocks.duplicate.mockReset().mockResolvedValue({ duplicate: null, shouldSkip: false });
   mocks.phase.mockClear();
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("audit integration: writes followed by report-only diagnostics", () => {
+  it.each(["tony-2030", undefined])("stores a sell-out on insert and conflict with source %s", async (sourceId) => {
+    await processScreenings("peckhamplex", [{ ...screening, sourceId, availabilityStatus: "sold_out" }]);
+    const status = expect.objectContaining({
+      availabilityStatus: "sold_out", availabilityCheckedAt: new Date(), isSoldOut: true,
+    });
+    expect(mocks.inserted).toHaveBeenCalledWith(status);
+    expect(mocks.conflict).toHaveBeenCalledWith(status);
+  });
+
+  it("reopens an existing sell-out only on a positive observation", async () => {
+    mocks.duplicate.mockResolvedValue({ duplicate: { id: "show", filmId: "film-tony" }, shouldSkip: false });
+    for (const availabilityStatus of [undefined, "unknown", "available"] as const) {
+      mocks.updated.mockClear();
+      await processScreenings("peckhamplex", [{ ...screening, availabilityStatus }]);
+      const [change] = mocks.updated.mock.calls.find(([row]) => row.bookingUrl)!;
+      if (availabilityStatus === "available") {
+        expect(change).toMatchObject({ availabilityStatus, availabilityCheckedAt: new Date(), isSoldOut: false });
+      } else {
+        expect(change).not.toHaveProperty("availabilityCheckedAt");
+        expect(change).not.toHaveProperty("isSoldOut");
+        expect(change).not.toHaveProperty("availabilityStatus");
+      }
+    }
+  });
+
   it("persists the captured screening and reports candidates without emitting DELETE", async () => {
     const result = await processScreenings("peckhamplex", [screening]);
     expect(result).toMatchObject({ added: 1, updated: 0, failed: 0, supersededCandidates: 1 });

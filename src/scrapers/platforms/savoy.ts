@@ -22,10 +22,19 @@ import { sanitizeRuntime } from "../utils/metadata-parser";
 export interface SavoyPerformance {
   /** Savoy performance id — used in Lexi/Arzner sourceIds (`{event.ID}-{perf.ID}`). */
   ID?: number;
+  IsSoldOut?: string;
+  IsOpenForSale?: boolean;
   StartDate: string; // "2026-07-18"
   StartTime: string; // "1800" (HHMM)
   AuditoriumName?: string;
   URL?: string;
+}
+
+// A sold-out performance can still be open for sale (for example at Rio).
+export function savoyAvailability(perf: Pick<SavoyPerformance, "IsSoldOut" | "IsOpenForSale">): RawScreening["availabilityStatus"] {
+  if (perf.IsSoldOut === "Y") return "sold_out";
+  if (perf.IsSoldOut === "N" && perf.IsOpenForSale === true) return "available";
+  return undefined;
 }
 
 export interface SavoyEvent {
@@ -135,6 +144,7 @@ export async function parseSavoyEvents(
         datetime,
         screen: perf.AuditoriumName || undefined,
         bookingUrl,
+        availabilityStatus: savoyAvailability(perf),
         sourceId: venue.buildSourceId(event, perf, datetime),
         year: event.Year ? parseInt(event.Year, 10) : undefined,
         director: event.Director || undefined,

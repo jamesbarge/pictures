@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ticketLabel } from '$lib/tickets';
 	import Badge from '$lib/components/ui/Badge.svelte';
 	import { formatTime, formatScreeningDate, toLondonDateStr, groupBy } from '$lib/utils';
 	import { trackCinemaViewed } from '$lib/analytics/posthog';
@@ -92,6 +93,9 @@
 								<time class="screening-time" datetime={screening.datetime}>{formatTime(screening.datetime)}</time>
 								<a href="/film/{screening.film.id}" class="screening-film">
 									{screening.film.title}
+									{#if screening.availabilityStatus === 'sold_out'}
+										<strong class="block text-xs">Was sold out</strong>
+									{/if}
 								</a>
 								{#if screening.film.year}
 									<span class="screening-year">{screening.film.year}</span>
@@ -104,7 +108,7 @@
 									target="_blank"
 									rel="noopener noreferrer"
 									class="booking-link"
-									aria-label="Book {screening.film.title} at {formatTime(screening.datetime)}"
+									aria-label="{ticketLabel(screening)} · {screening.film.title} at {formatTime(screening.datetime)}"
 								>
 									<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
 										<path d="M2 10L10 2M10 2H4M10 2V8" stroke="currentColor" stroke-width="1.2" stroke-linecap="square"/>

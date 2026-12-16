@@ -186,7 +186,7 @@ interface VistaShowtime {
   filmId: string;
   siteId: string;
   screenId: string;
-  isSoldOut: boolean;
+  isSoldOut?: boolean | null;
   attributeIds: string[];
   eventId: string | null;
 }
@@ -524,7 +524,8 @@ export class CurzonScraper implements ChainScraper {
         runtime: sanitizeRuntime(film.runtimeInMinutes),
         eventDescription: eventDescriptions.length > 0 ? eventDescriptions.join(", ") : undefined,
         // Availability status from Vista API
-        availabilityStatus: showtime.isSoldOut ? "sold_out" : "available",
+        availabilityStatus: showtime.isSoldOut === true ? "sold_out"
+          : showtime.isSoldOut === false ? "available" : undefined,
         ...FestivalDetector.detect(venue.id, filmTitle, datetime, bookingUrl),
       });
     }
