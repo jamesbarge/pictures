@@ -176,6 +176,20 @@ export class LexiScraper implements CinemaScraper {
     }
   }
 
+  private bookingLink(performanceLink?: string, filmLink?: string): string {
+    const base = this.config.baseUrl + "/TheLexiCinema.dll/";
+    for (const raw of [performanceLink, filmLink]) {
+      if (typeof raw !== "string" || !raw.trim()) continue;
+      try {
+        const url = new URL(raw, base);
+        if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+      } catch {
+        // One malformed link should not discard the rest of the programme.
+      }
+    }
+    return base + "Home";
+  }
+
   private extractScreenings(films: LexiEvent[]): RawScreening[] {
     const screenings: RawScreening[] = [];
     const now = new Date();
@@ -198,9 +212,7 @@ export class LexiScraper implements CinemaScraper {
         // Skip past screenings
         if (datetime < now) continue;
 
-        // Build booking URL
-        const link = perf.URL || film.URL || "Home";
-        const bookingUrl = new URL(link, this.config.baseUrl + "/TheLexiCinema.dll/").href;
+        const bookingUrl = this.bookingLink(perf.URL, film.URL);
 
         screenings.push({
           filmTitle: cleanedTitle,
