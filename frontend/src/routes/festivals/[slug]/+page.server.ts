@@ -1,4 +1,4 @@
-import type { TicketObservation } from '$lib/tickets';
+import { ticketFields, type TicketObservation } from '$lib/tickets';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { apiFetch } from '$lib/server/api';
@@ -55,8 +55,7 @@ export const load: PageServerLoad = async ({ params, fetch, setHeaders }) => {
 			id: s.id,
 			datetime: s.datetime,
 			format: s.format,
-			availabilityStatus: s.availabilityStatus,
-			availabilityCheckedAt: s.availabilityCheckedAt,
+			...ticketFields(s),
 			bookingUrl: s.bookingUrl,
 			film: { ...s.film, genres: [] as string[] },
 			cinema: s.cinema

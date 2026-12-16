@@ -1,4 +1,5 @@
 import { apiFetch, type ApiScreening } from '$lib/server/api';
+import { ticketFields } from '$lib/tickets';
 import type { Config } from '@sveltejs/adapter-vercel';
 import type { PageServerLoad } from './$types';
 
@@ -23,8 +24,7 @@ export const load: PageServerLoad = async ({ fetch, setHeaders }) => {
 			id: s.id,
 			datetime: s.datetime,
 			format: s.format,
-			availabilityStatus: s.availabilityStatus,
-			availabilityCheckedAt: s.availabilityCheckedAt,
+			...ticketFields(s),
 			bookingUrl: s.bookingUrl,
 			film: {
 				id: s.film.id,

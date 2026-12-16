@@ -5,6 +5,14 @@ export interface TicketObservation {
 	availabilityCheckedAt?: string | null;
 }
 
+/** Preserve the optional API shape on initial loads and later date requests. */
+export function ticketFields(row: TicketObservation): TicketObservation {
+	return {
+		availabilityStatus: row.availabilityStatus,
+		availabilityCheckedAt: row.availabilityCheckedAt
+	};
+}
+
 const checkedAt = new Intl.DateTimeFormat('en-GB', {
 	timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
 });

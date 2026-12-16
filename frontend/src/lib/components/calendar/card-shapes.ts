@@ -1,4 +1,4 @@
-import type { TicketObservation } from '$lib/tickets';
+import { ticketFields, type TicketObservation } from '$lib/tickets';
 /**
  * Shared view-model shapes for the calendar card components
  * (FilmCard, FigmaFilmCard, FigmaTextDay).
@@ -58,8 +58,7 @@ export function toCardScreening(s: SourceScreening): CardScreening {
 		cinemaName: s.cinema?.name ?? 'Unknown',
 		cinemaSlug: s.cinema?.id ?? '',
 		format: s.format ?? null,
-		availabilityStatus: s.availabilityStatus,
-		availabilityCheckedAt: s.availabilityCheckedAt,
+		...ticketFields(s),
 		bookingUrl: s.bookingUrl
 	};
 }

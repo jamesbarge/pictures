@@ -1,4 +1,4 @@
-import type { TicketObservation } from '$lib/tickets';
+import { ticketFields, type TicketObservation } from '$lib/tickets';
 import { env } from '$env/dynamic/private';
 import { ApiError } from '$lib/api/client';
 
@@ -47,8 +47,7 @@ export function slimScreening(s: ApiScreening) {
 		id: s.id,
 		datetime: s.datetime,
 		format: s.format,
-		availabilityStatus: s.availabilityStatus,
-		availabilityCheckedAt: s.availabilityCheckedAt,
+		...ticketFields(s),
 		bookingUrl: s.bookingUrl,
 		film: {
 			id: s.film.id,
