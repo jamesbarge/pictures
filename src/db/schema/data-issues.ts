@@ -63,4 +63,4 @@ export const dataIssues = pgTable(
     // Index for recent issues
     index("idx_data_issues_detected").on(table.detectedAt),
   ]
-);
+).enableRLS();

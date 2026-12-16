@@ -82,4 +82,4 @@ export const dailyPicks = pgTable(
     /** Cooldown lookback: "when was this film last picked?" */
     filmDateIdx: index("daily_picks_film_date_idx").on(table.filmId, table.pickDate),
   })
-);
+).enableRLS();
