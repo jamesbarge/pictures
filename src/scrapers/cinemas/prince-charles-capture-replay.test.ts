@@ -105,3 +105,28 @@ describe("PCC captured-source replay (real parser, pinned clock, mocked network)
     for (const s of noon) expect(londonParts(s.datetime).minutes).toBe(0);
   });
 });
+
+it("retains Jacro release data and the director from separate Tenet credit blocks", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-16T12:00:00Z"));
+  const html = `<div class="jacro-event movie-tabs">
+    <a class="liveeventtitle">Tenet</a>
+    <div class="running-time"><span>2020</span><span>150mins</span><span>UK, USA</span></div>
+    <div class="film-info"><span>Directed by Christopher Nolan</span><span>Starring John David Washington</span></div>
+    <div class="synopsis">In 1997, a 20 min introduction...</div>
+    <ul class="performance-list-items"><div class="heading">Thursday 18th February</div>
+      <li class="35mm"><a href="/booknow/31629173/" class="film_book_button"><span class="time">5:00 pm</span></a></li>
+    </ul></div>`;
+  const castOnly = html.replace("Tenet", "Another film").replace("31629173", "321")
+    .replace("<span>Directed by Christopher Nolan</span>", "");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(html + castOnly)));
+  try {
+    const shows = await createPrinceCharlesScraper().scrape();
+    expect(shows[1].director).toBeUndefined();
+    expect(shows[0]).toMatchObject({ filmTitle: "Tenet", year: 2020, director: "Christopher Nolan",
+      runtime: 150, format: "35mm", sourceId: "31629173", datetime: new Date("2027-02-18T17:00:00Z") });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

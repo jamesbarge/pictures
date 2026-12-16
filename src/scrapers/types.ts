@@ -7,6 +7,9 @@
 // Raw Data Types
 // ============================================================================
 
+/** Conflicting source rows require manual review of this performance only. */
+export class ScreeningIdentityConflict extends Error {}
+
 /** A single screening extracted from a cinema website before database insertion */
 export interface RawScreening {
   filmTitle: string;
@@ -17,6 +20,10 @@ export interface RawScreening {
   eventType?: string;
   eventDescription?: string;
   sourceId?: string;
+  /** Earlier calendar key for this performance at this exact venue and instant. */
+  previousSourceId?: string;
+  /** Prior programme link, only when unique on this venue's London day. */
+  calendarUrl?: string;
   /** Poster URL extracted from cinema website (fallback source) */
   posterUrl?: string;
   /** Year of the film (if available from source) */

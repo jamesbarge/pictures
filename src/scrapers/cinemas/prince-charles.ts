@@ -6,7 +6,7 @@
 import { BaseScraper } from "../base";
 import type { RawScreening, ScraperConfig } from "../types";
 import { parseScreeningDate, parseScreeningTime, combineDateAndTime } from "../utils/date-parser";
-import { parseFilmMetadata } from "../utils/metadata-parser";
+import { parseFilmMetadata, sanitizeRuntime, type FilmMetadata } from "../utils/metadata-parser";
 import { slugify } from "../utils/url";
 import type { CheerioAPI, CheerioSelection } from "../utils/cheerio-types";
 import { FestivalDetector } from "../festivals/festival-detector";
@@ -62,11 +62,18 @@ export class PrinceCharlesScraper extends BaseScraper {
     // Sold-out showtimes carry no booking href, so they link to the film page.
     const filmUrl = $titleLink.attr("href");
 
-    // Extract metadata (director, year) from film description
-    // PCC often has film info in .synopsis or the film block text
-    const synopsisText = $film.find(".synopsis, .film-info, .description").text().trim();
-    const filmBlockText = $film.text();
-    const metadata = parseFilmMetadata(synopsisText || filmBlockText);
+    // Jacro separates credits from .running-time. Read individual spans so a
+    // title, synopsis year or the date of a Q&A never overrides release data.
+    const credits = $(".film-info span", $film).toArray().map(el => $(el).text().trim());
+    const fields = $(".running-time span", $film).toArray().map(el => $(el).text().trim());
+    const year = fields.find(value => /^(19|20)\d{2}$/.test(value));
+    const runtime = fields.find(value => /^\d{1,3}\s*min(?:s|utes)?\.?$/i.test(value));
+    const info = $film.find(".film-info").first().text().trim();
+    const director = credits.find(value => /^directed by\s/i.test(value))
+      ?? (/^directed by\s/i.test(info) ? info : "");
+    const metadata: FilmMetadata = director ? { director: parseFilmMetadata(director).director } : {};
+    if (year) metadata.year = Number(year);
+    if (runtime) metadata.runtime = sanitizeRuntime(runtime);
 
     // Detect format from film classes
     const filmClasses = $film.attr("class") || "";
@@ -103,7 +110,7 @@ export class PrinceCharlesScraper extends BaseScraper {
     filmTitle: string,
     date: Date,
     defaultFormat?: string,
-    metadata?: { director?: string; year?: number },
+    metadata?: FilmMetadata,
     filmUrl?: string
   ): RawScreening | null {
     // Get the booking link (could be film_book_button or soldfilm_book_button)
@@ -161,6 +168,7 @@ export class PrinceCharlesScraper extends BaseScraper {
       // Pass extracted metadata for better TMDB matching
       year: metadata?.year,
       director: metadata?.director,
+      runtime: metadata?.runtime,
       // Availability status from CSS class
       availabilityStatus: isSoldOut ? "sold_out" : "available",
       ...FestivalDetector.detect("prince-charles", filmTitle, datetime, bookingUrl),
