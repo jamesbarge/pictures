@@ -660,7 +660,7 @@ Use this format when recording cinema-specific quirks:
   `david-lean-cinema` rows whose `source_id !~ '^david-lean-[0-9]+$'` immediately BEFORE the first
   persist, which then re-inserts every event under its new key. Deleting after the persist removes
   the ~28 rows Layer 1 had updated in place, until the next scrape. SQL in
-  `changelogs/2026-10-04-david-lean-ticketsolve.md`.
+  [the archived migration note](https://github.com/jamesbarge/pictures/blob/4353442511bce16f953064cfd0a73d9b702f2332/changelogs/2026-10-04-david-lean-ticketsolve.md).
 - **History**: until 2026-10-04 this was a Playwright scrape of the Divi homepage (`networkidle`
   wait, innerText regexes over `.et_pb_text_inner` blocks, a slider title→URL matcher). It reached
   only the homepage's current month (30 screenings, last 31 Oct, on 2026-10-04) and read doors times
@@ -724,7 +724,7 @@ Use this format when recording cinema-specific quirks:
 - sourceId format: `garden-{slug(title)}-{ISO datetime}`.
 - Known pitfalls:
   - Rating strip must stay end-anchored (regression: `"What's Up, Doc? U"` → `"What's p, Doc?"` with substring replace).
-  - A Savoy `TcsPerformance_{id}` is one showing. On 24 Oct 2026 the homepage listed `6266328` under both The Social Reckoning (15:45) and Fatherland (16:00). The booking page (`h1.title` + `p.perf-time`) says that id is The Social Reckoning (15), Tuesday 27 Oct 2026, 3:45pm. Fatherland that day is `6266332` at 3:30pm and `6266334` at 5:50pm. When one id is emitted for two film/time pairs, the scraper reads the booking page and drops the rows that are not that film at that London time. A failed lookup keeps every row. `scripts/repair-listings-qa-2026-10-24.ts` deletes the stored extra; it is a dry run unless `--execute`.
+  - A Savoy `TcsPerformance_{id}` is one showing. On 24 Oct 2026 the homepage listed `6266328` under both The Social Reckoning (15:45) and Fatherland (16:00). The booking page (`h1.title` + `p.perf-time`) says that id is The Social Reckoning (15), Tuesday 27 Oct 2026, 3:45pm. Fatherland that day is `6266332` at 3:30pm and `6266334` at 5:50pm. When one id is emitted for two film/time pairs, the scraper reads the booking page and drops the rows that are not that film at that London time. A failed lookup keeps every row. The [October repair](https://github.com/jamesbarge/pictures/blob/4353442511bce16f953064cfd0a73d9b702f2332/scripts/repair-listings-qa-2026-10-24.ts) was specific to that performance and has been retired.
 - Last verified (2026-06-12): live run — 88/88 films emitted runtime, all within 1–600; His Girl Friday=92 matches canonical.
 
 ### Ibraaz (Fitzrovia, W1)

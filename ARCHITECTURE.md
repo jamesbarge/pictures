@@ -1,183 +1,56 @@
-# Architecture Overview
+# Pictures architecture
 
-London cinema calendar app that scrapes screening data from 25+ independent London cinemas and displays them in a unified, filterable calendar view.
+The public site and API deploy separately. A Node process collects listings outside the page request path. PostgreSQL holds the shared programme.
 
-**Production URL: https://pictures.london**
-
-## Directory Structure
-
-```
-filmcal2/
-├── frontend/                   # SvelteKit public site (pictures.london)
-│
-├── src/                        # Next.js app (api.pictures.london)
-│   ├── app/                    # App Router: API routes, admin, sign-in
-│   │   ├── api/                # REST API endpoints
-│   │   │   ├── screenings/     # Main data API
-│   │   │   ├── films/          # Film metadata
-│   │   │   ├── user/           # User preferences & sync
-│   │   │   └── cron/           # Scheduled jobs
-│   │   └── admin/              # Admin dashboard
-│   │
-│   ├── components/             # Admin UI primitives (ui/) and Clerk wrappers
-│   │
-│   ├── scrapers/               # Cinema data scrapers
-│   │   ├── base.ts             # Abstract BaseScraper class
-│   │   ├── runner.ts           # Unified scraper runner factory
-│   │   ├── pipeline.ts         # Scrape → save → enrich orchestration
-│   │   ├── chains/             # Multi-venue chains (Curzon, Picturehouse, Everyman)
-│   │   ├── cinemas/            # Independent cinemas (BFI, PCC, ICA, etc.)
-│   │   └── utils/              # Date parsing, title extraction
-│   │
-│   ├── agents/                 # Data quality agents
-│   │   ├── enrichment/         # TMDB matching via DeepSeek
-│   │   └── data-quality/       # Deterministic checks (agents:verify)
-│   │
-│   ├── db/                     # Database layer
-│   │   ├── schema/             # Drizzle schema (films, screenings, cinemas)
-│   │   ├── index.ts            # Database client
-│   │   └── *.ts                # Seed scripts, cleanup utilities
-│   │
-│   ├── lib/                    # Shared utilities
-│   │   ├── auth.ts             # Clerk auth helpers
-│   │   ├── title-patterns.ts   # Shared title extraction patterns
-│   │   ├── title-extractor.ts  # AI-powered title extraction
-│   │   └── cn.ts               # Tailwind class merging
-│   │
-│   ├── hooks/                  # React hooks
-│   │   └── useHydrated.ts      # SSR hydration safety
-│   │
-│   └── test/                   # Test utilities
-│
-├── AI_CONTEXT.md               # AI/navigation entry point
-├── changelogs/                 # Detailed change archive
-│
-└── public/                     # Static assets (robots.txt, favicon)
+```mermaid
+flowchart LR
+    V[Cinema sites and feeds] --> S[Venue adapters]
+    S --> P[Validate and match]
+    T[TMDB] --> P
+    P --> D[(PostgreSQL)]
+    D --> A[Next.js API]
+    A --> W[SvelteKit site]
+    A --> M[Admin]
+    W --> B[Venue booking]
 ```
 
-## Data Flow
+## Collect
 
-```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│  Cinema Website │───▶│    Scraper      │───▶│   PostgreSQL    │
-│   (25+ sites)   │    │  (Playwright/   │    │   (Supabase)    │
-└─────────────────┘    │   Cheerio/API)  │    └────────┬────────┘
-                       └─────────────────┘             │
-                                                       ▼
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   TMDB API      │◀───│  Enrichment     │◀───│  Raw Screening  │
-│  (metadata)     │    │    Agent        │    │      Data       │
-└────────┬────────┘    └─────────────────┘    └─────────────────┘
-         │
-         ▼
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│  Enriched Film  │───▶│  Next.js API    │───▶│  SvelteKit UI   │
-│     Record      │    │   /screenings   │    │  (frontend/)    │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-```
+[Cinema configuration](src/config/cinema-registry.ts) describes venues. The [scraper registry](src/scrapers/registry.ts) maps tasks to factories for single venues, multi-venue operators and chains. The [runner](src/scrapers/runner-factory.ts) handles health checks, retries, accounting and persistence.
 
-## Scraper Architecture
+- Prefer structured data where a venue publishes it. [Savoy](src/scrapers/platforms/savoy.ts) reads embedded JSON and lets each cinema supply its own booking URL and identity rules.
+- [Prince Charles Cinema](src/scrapers/cinemas/prince-charles.ts) parses HTML. A sold-out performance can still exist when its ticket link disappears.
+- [BFI](src/scrapers/cinemas/bfi.ts) has browser and programme fallbacks. See the [playbook](src/scrapers/SCRAPING_PLAYBOOK.md) for fetch budgets and venue-specific caveats.
 
-All scrapers extend `BaseScraper` and implement a common interface:
+The [unified command](src/scripts/run-scrape-and-enrich.ts) invokes [scrape-all](src/lib/jobs/scrape-all.ts), compares listings with L-CUT, applies reviewed decisions, runs enrichment and reports gaps. It writes checkpoints and reports under the local `tmp/` directory. The command also runs write-enabled subprocesses. There is no repository cron schedule.
 
-```typescript
-abstract class BaseScraper {
-  abstract scrape(): Promise<RawScreening[]>;
-  abstract get name(): string;
-  abstract get cinemaId(): string;
-}
-```
+## Resolve and store
 
-### Scraper Types
+1. Preserve the venue's performance identity where available. Parse the venue's local clock with [London date helpers](src/scrapers/utils/date-parser.ts) and store UTC instants.
+2. Separate programme labels from the [film title](src/scrapers/utils/film-title-cleaner.ts). Look up [known films](src/scrapers/utils/film-matching.ts) and check candidates against available hints. A film can exist without a TMDB ID.
+3. Persist a [screening](src/db/schema/screenings.ts) against a [film](src/db/schema/films.ts) and [cinema](src/db/schema/cinemas.ts). The database enforces uniqueness on venue and non-null source ID, plus film, venue and start time. Some fallback keys contain the time, so a reschedule can still need reconciliation.
+4. Report anomalous counts and missing listings. A partial scrape alone cannot establish a cancellation. [Reconciliation](src/scripts/reconcile-phantom-screenings.ts) has a separate preview and explicit write path.
 
-| Type        | Use Case                      | Examples                    |
-|-------------|-------------------------------|-----------------------------|
-| Playwright  | JS-heavy sites, SPAs          | Curzon, BFI, Everyman       |
-| Cheerio     | Static HTML                   | PCC, ICA, Barbican, Genesis |
-| API-based   | Internal APIs                 | Picturehouse (Vista API)    |
+## Serve and render
 
-### Running Scrapers
+The root Next.js app exposes [API routes](src/app/api) backed by [Drizzle repositories](src/db/repositories) on PostgreSQL. Clerk protects admin workflows. The SvelteKit public site has no sign-in. Saves and preferences live in the browser.
 
-```bash
-# Unified CLI (preferred)
-npm run scrape bfi        # Single scraper
-npm run scrape:all        # All scrapers
+The [home loader](frontend/src/routes/+page.server.ts) requests a rolling 14-day window and daily picks. The [root layout](frontend/src/routes/+layout.server.ts) provides venue summaries. Server loads use the [API helper](frontend/src/lib/server/api.ts). Browser requests to `/api` use [Vite's local proxy](frontend/vite.config.ts) or [Vercel rewrites](frontend/vercel.json).
 
-# Batch commands
-npm run scrape:chains     # Curzon, Picturehouse, Everyman
-npm run scrape:independents
-```
+A cached page can contain a showing that has just started. The [hydration clock](frontend/src/lib/hydration-clock.svelte.ts) uses the server timestamp for the initial render and switches to the browser clock after mount. This keeps titles and posters aligned as expired screenings drop out.
 
-Scraper change notes and incident patterns are tracked in `src/scrapers/SCRAPING_PLAYBOOK.md`.
+## Local development
 
-## Title Extraction
+- **UI only** — follow the [frontend guide](frontend/README.md). No private configuration is required.
+- **Backend** — run `npm ci` in the root. Copy [.env.local.example](.env.local.example) to `.env.local` if you need database or provider access. Use a dedicated development database. Run `npm run dev` for the API and admin on port 3000.
+- **Schema** — use an isolated database with the current schema. Review [migrations](src/db/migrations) alongside the [Drizzle schema](src/db/schema). Some indexes, generated search columns and SQL changes are outside the Drizzle journal. A schema push alone does not reproduce all database features.
+- **Tests** — the root suite uses Vitest. The frontend has its own type check, Vitest suite and Playwright projects. [CI](.github/workflows/test.yml) checks the UI types with both packages installed and runs the browser suite independently.
 
-Two extractors share patterns from `lib/title-patterns.ts`:
+| Command at the root | Effect |
+| --- | --- |
+| `npm run scrape -- --list` | List registered adapters |
+| `npm run scrape -- rio` | Fetch one venue and persist results |
+| `npm run scrape:unified` | Collect, enrich and update the configured database |
+| `npm run reconcile:plan -- rio-dalston` | Preview candidate removals after a successful scrape |
 
-| Extractor | Location | Strategy | Use Case |
-|-----------|----------|----------|----------|
-| AI-Powered | `lib/title-extractor.ts` | Claude Haiku | Complex event-wrapped titles during scraping |
-| Regex-Based | `agents/enrichment/title-extractor.ts` | Pattern matching | Fast TMDB matching in enrichment agent |
-
-Shared patterns include:
-- Event prefixes ("Saturday Morning Picture Club:", "35mm:")
-- Suffixes to strip ("+ Q&A", "(4K Restoration)")
-- Non-film indicators ("Quiz", "Reading Group")
-- Franchise detection ("Star Wars: A New Hope" keeps colon)
-
-## API Endpoints
-
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/api/screenings` | GET | List screenings with filters |
-| `/api/films` | GET | List films |
-| `/api/films/[id]` | GET | Film details |
-| `/api/user/statuses` | GET/POST | Film watchlist status |
-| `/api/user/preferences` | GET/POST | User preferences |
-| `/api/user/sync` | POST | Sync localStorage to cloud |
-| `/api/cron/scrape` | POST | Trigger scraper (secured) |
-
-## Database Schema
-
-```
-┌────────────────┐     ┌────────────────┐     ┌────────────────┐
-│    cinemas     │     │   screenings   │     │     films      │
-├────────────────┤     ├────────────────┤     ├────────────────┤
-│ id (slug)      │◀────│ cinema_id      │     │ id (UUID)      │
-│ name           │     │ film_id        │────▶│ title          │
-│ location       │     │ datetime       │     │ tmdb_id        │
-│ chain          │     │ booking_url    │     │ poster_path    │
-│ scraper_type   │     │ format         │     │ release_year   │
-└────────────────┘     └────────────────┘     │ genres         │
-                                              │ runtime        │
-                                              └────────────────┘
-```
-
-## Authentication
-
-- **Clerk** handles admin sign-in on this app; pictures.london has no accounts
-- Auth helpers in `src/lib/auth.ts`:
-  - `getCurrentUserId()` - returns null if not signed in
-  - `requireAuth()` - throws if not signed in
-
-## Analytics
-
-PostHog integration tracks:
-- Film status changes (watchlist add/remove)
-- Filter usage
-- Search queries
-- Page views
-
-The client integration lives in `frontend/src/lib/analytics/posthog.ts`.
-
-## Deployment
-
-- **Vercel** for Next.js hosting
-- **Supabase** for PostgreSQL
-- **GitHub Actions** for CI/CD
-- Cron jobs via Vercel cron or external trigger
-
-## Performance Considerations
-
-- **SSR with hydration**: Use `useHydrated()` hook for localStorage-dependent admin UI
-- **Pagination**: Screenings API supports cursor-based pagination
+Check your target database before running any write command. Optional fetch services can incur charges. Keep local credentials and generated reports out of Git.

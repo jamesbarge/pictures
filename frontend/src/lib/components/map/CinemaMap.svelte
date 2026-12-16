@@ -20,13 +20,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
-	import type { Cinema } from '$lib/types';
+	import type { Cinema, CinemaAddress, CinemaCoordinates } from '$lib/types';
 
-	let { cinemas = [] }: { cinemas: Cinema[] } = $props();
+	// The shared layout only sends the area, not the venue's full address.
+	type MapCinema = Pick<Cinema, 'id' | 'name' | 'coordinates'> & {
+		address: Pick<CinemaAddress, 'area'> | null;
+	};
+	type LocatedCinema = MapCinema & { coordinates: CinemaCoordinates };
+
+	let { cinemas = [] }: { cinemas: MapCinema[] } = $props();
 
 	let mapContainer = $state<HTMLDivElement>();
 
-	function createPopupContent(cinema: Cinema & { coordinates: { lat: number; lng: number } }): HTMLDivElement {
+	function createPopupContent(cinema: LocatedCinema): HTMLDivElement {
 		const div = document.createElement('div');
 		div.style.padding = POPUP_DIV_PADDING;
 
@@ -112,7 +118,7 @@
 			});
 
 			const cinemasWithCoords = cinemas.filter(
-				(c): c is Cinema & { coordinates: { lat: number; lng: number } } =>
+				(c): c is LocatedCinema =>
 					!!c.coordinates?.lat && !!c.coordinates?.lng
 			);
 

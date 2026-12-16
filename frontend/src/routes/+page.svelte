@@ -25,7 +25,7 @@
 	// Clock for the screening filter below. Reports the instant the ISR-cached
 	// payload was built until hydration commits, so the first client render
 	// matches the server's bucket for bucket — see `$lib/hydration-clock`.
-	const clock = hydrationSafeClock(data.renderedAt);
+	const clock = hydrationSafeClock(() => data.renderedAt);
 
 	// Group screenings by film + apply filters via the pure helper in
 	// `$lib/calendar-filter`. The helper owns the one-sided-range invariant

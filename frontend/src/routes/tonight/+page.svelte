@@ -12,7 +12,7 @@
 
 	const todayLabel = formatDate(new Date());
 
-	const clock = hydrationSafeClock(data.renderedAt);
+	const clock = hydrationSafeClock(() => data.renderedAt);
 
 	const filmMap = $derived.by(() => {
 		type Entry = {

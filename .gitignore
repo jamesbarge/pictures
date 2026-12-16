@@ -120,6 +120,7 @@ logs/
 pr646-*.png
 split-header-*.png
 
-# Session scratch / agent handoff notes — never commit
-tasks/todo.md
-tasks/lessons.md
+# Local plans and agent handoffs. Publish maintained guidance in the project guides.
+/.planning/
+/plans/
+/tasks/

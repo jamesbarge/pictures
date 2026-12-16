@@ -1,234 +1,56 @@
-# Pictures
+# Pictures London
 
-**The London Cinema Calendar** — Aggregating screenings from 60+ cinemas into one unified view.
+[Browse the programme](https://pictures.london) · [Architecture](ARCHITECTURE.md) · [Scraper playbook](src/scrapers/SCRAPING_PLAYBOOK.md) · [Release notes](RECENT_CHANGES.md)
 
-**Live at [pictures.london](https://pictures.london)**
+Find a 35mm print, a late show near home or the one screening of a film you missed. Pictures brings London's independent cinemas and selected chains into one calendar. Browse posters or a compact timetable, save films in your browser and book directly with the cinema.
 
----
+## How a listing becomes a film
 
-## What is this?
+A cinema might advertise *Dracula (1958) on 35mm + Q&A*. Someone searching for *Dracula* needs the right adaptation. Someone booking it needs the print format, the event and the time.
 
-London has an incredible cinema scene, but finding what's showing means checking dozens of different websites. Pictures solves this by scraping listings from venues like BFI Southbank, Prince Charles Cinema, Curzon, Picturehouse, ICA, Barbican, and more — presenting everything in one filterable calendar.
+That distinction shapes the data model. A **film** has an identity and credits. A **screening** has a venue, a London start time, a booking link and the details of that particular performance. A source identifier lets a venue move a screening without changing which film it belongs to.
 
-### Features
+| Start here | What to look for |
+| --- | --- |
+| [Venue adapters](src/scrapers/registry.ts) | How one interface covers a single screen, several branches and whole chains |
+| [Ingestion](src/scrapers/pipeline.ts) | Time validation, metadata extraction, deduplication and writes |
+| [Film matching](src/lib/tmdb/match.ts) | How year, director and runtime help distinguish namesakes |
+| [Screenings API](src/app/api/screenings/route.ts) | Validated filters and cursor pagination |
+| [Public calendar](frontend/src/routes/+page.svelte) | Server-rendered listings, client filters and poster or text views |
 
-- **Unified calendar** — All indie cinemas in one view
-- **Smart filters** — By cinema, date range, format (35mm/70mm/IMAX)
-- **Film tracking** — Mark films as "want to see" or "seen"
-- **Daily updates** — Fresh data scraped from each venue
-- **Mobile-friendly** — Works great on phone
-- **Free** — No ads, no subscription
+## Run the site
 
-### Cinemas covered
+Use Node 22.22+ on the 22.x line or Node 24. The public site runs independently of the API. These commands use the public listings API with local analytics disabled. No database or credentials are needed.
 
-**Chains:** Curzon (11 venues), Picturehouse (10 venues), Everyman (15 venues)
-
-**Independents:** BFI Southbank, BFI IMAX, Prince Charles Cinema, ICA, Barbican, Rio Cinema, Genesis, Peckhamplex, The Nickel, Electric Cinema (2 venues), Lexi Cinema, Garden Cinema, Close-Up Cinema, Ciné Lumière, Castle Cinema, Castle Sidcup, ArtHouse Crouch End, Phoenix Cinema, Rich Mix, Regent Street Cinema, Riverside Studios, Olympic Cinema, David Lean Cinema, Gate Notting Hill, Screen on the Green, Coldharbour Blue
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|------------|
-| Framework | Next.js 16 (App Router) |
-| Database | PostgreSQL via Supabase |
-| ORM | Drizzle |
-| Auth | Clerk |
-| Analytics | PostHog (EU hosted) |
-| Hosting | Vercel |
-| Scraping | Playwright + Cheerio |
-| Scheduling | Manual, from the Mac (`npm run scrape:unified`) |
-| AI | DeepSeek (`npm run agents:enrich`) |
-| Styling | Tailwind CSS v4 |
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 20+
-- PostgreSQL database (we use Supabase)
-- TMDB API key (for film metadata)
-
-### Installation
-
-```bash
-# Clone the repo
+```sh
 git clone https://github.com/jamesbarge/pictures.git
-cd pictures
-
-# Install dependencies
-npm install
-
-# Copy environment variables
-cp .env.local.example .env.local
-# Fill in your values (see Environment Variables below)
-
-# Push database schema
-npm run db:push
-
-# Seed initial data (cinemas)
-npm run db:seed
-
-# Start dev server
+cd pictures/frontend
+npm ci
+cp .env.example .env.local
 npm run dev
 ```
 
-### Environment Variables
+Open [localhost:5173](http://localhost:5173). See the [frontend guide](frontend/README.md) to connect a local API or run browser tests.
 
-Required variables in `.env.local`:
+## Work on the API or scrapers
 
-```bash
-# Database (Supabase)
-DATABASE_URL=postgresql://...
+From the repository root, install the separate backend dependencies. These checks run without production credentials.
 
-# TMDB API (for film metadata)
-TMDB_API_KEY=your_key
-
-# Clerk Auth
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_...
-CLERK_SECRET_KEY=sk_...
-CLERK_WEBHOOK_SECRET=whsec_...
-
-# PostHog Analytics
-NEXT_PUBLIC_POSTHOG_KEY=phc_...
-NEXT_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com
-POSTHOG_API_KEY=phx_...
-
-# AI Enrichment (optional, npm run agents:enrich)
-DEEPSEEK_API_KEY=your_key
+```sh
+npm ci
+npm run test:run
+npm run lint
+npx tsc --noEmit
 ```
 
-See `.env.local.example` for the full list with documentation.
+To explore a single adapter offline, try `npm run test:run -- src/scrapers/cinemas/arzner.test.ts`. For database-backed development, see [local setup and write boundaries](ARCHITECTURE.md#local-development).
 
----
-
-## Commands
-
-### Development
-
-```bash
-npm run dev          # Start dev server
-npm run build        # Production build
-npm run lint         # Run ESLint
-```
-
-### Testing
-
-```bash
-npm run test         # Run unit tests (watch mode)
-npm run test:run     # Run unit tests once
-cd frontend && npx playwright test   # Frontend E2E (pictures.london)
-```
-
-### Database
-
-```bash
-npm run db:push      # Push schema changes
-npm run db:studio    # Open Drizzle Studio
-npm run db:seed      # Seed cinemas
-npm run db:enrich    # Enrich films with TMDB data
-npm run db:cleanup-screenings  # Remove past screenings
-```
-
-### Scrapers
-
-```bash
-# Individual cinemas
-npm run scrape:bfi
-npm run scrape:pcc
-npm run scrape:curzon
-npm run scrape:picturehouse
-npm run scrape:everyman
-# ... (see package.json for full list)
-
-# Batch
-npm run scrape:chains       # All chain cinemas
-npm run scrape:independents # All indie cinemas
-npm run scrape:all          # Everything
-```
-
-### AI Agents
-
-```bash
-npm run agents:enrich   # Improve TMDB matching (DeepSeek)
-npm run agents:verify   # Deterministic data quality checks
-```
-
----
-
-## Scraping Schedule
-
-Every scrape runs from the Mac. `npm run scrape:unified` (the `/scrape` command) scrapes all cinemas and runs enrichment; `npm run scrape <cinema-id>` scrapes one venue. Nothing runs in the cloud: Inngest, Trigger.dev, Vercel crons and scheduled GitHub Actions have all been removed, so a screening written without a matching `scraper_runs` row points to a leftover cloud job.
-
----
-
-## Architecture
-
-```
-frontend/                # SvelteKit public site (pictures.london)
-src/                     # Next.js app (api.pictures.london)
-├── app/                 # App Router: API routes, admin, sign-in
-│   ├── api/             # API routes
-│   └── admin/           # Admin dashboard
-├── components/          # Admin UI primitives and Clerk wrappers
-├── db/                  # Database schema & utilities
-│   └── schema/          # Drizzle schema files
-├── scrapers/            # Cinema scrapers
-│   ├── chains/          # Curzon, Picturehouse, Everyman
-│   ├── cinemas/         # Individual venues
-│   └── utils/           # Shared scraping utilities
-├── agents/              # Data quality agents
-└── lib/                 # Utilities & helpers
-```
-
-## Documentation
-
-See `ARCHITECTURE.md` for a deeper look at the data flow, scraper architecture, and system design.
-
----
-
-### Scraper Types
-
-1. **Playwright** — For JS-heavy sites (Curzon, BFI, Everyman). Slower but handles dynamic content.
-2. **Cheerio** — For static HTML (most independents). Fast.
-3. **API-based** — When cinemas expose APIs (Picturehouse). Most reliable.
-
----
-
-## Data Sources
-
-- **Screening times**: Scraped directly from cinema websites
-- **Film metadata**: [TMDB](https://www.themoviedb.org) API
-- **Enrichment**: DeepSeek for difficult title matching (`npm run agents:enrich`)
-
----
+**Running a scraper writes to the configured database.** The unified run is operator-initiated. Coverage depends on the venue's booking window and the most recent successful collection. Always check the cinema for changes and seat availability.
 
 ## Contributing
 
-This is a personal project, but PRs are welcome for:
-- New cinema scrapers
-- Bug fixes
-- Performance improvements
+For a listing problem, include the cinema, film, London date and time, and a public programme link. For a parser change, add a small regression fixture and test, then document the source in the [playbook](src/scrapers/SCRAPING_PLAYBOOK.md). Leave credentials, raw exports and local run reports out of pull requests.
 
-Please open an issue first to discuss significant changes.
+## Credits
 
----
-
-## License
-
-MIT
-
----
-
-## Acknowledgements
-
-- Film data from [The Movie Database (TMDB)](https://www.themoviedb.org)
-- Built with [Next.js](https://nextjs.org), [Drizzle](https://orm.drizzle.team), [Clerk](https://clerk.com)
-- Hosted on [Vercel](https://vercel.com)
-
----
-
-*Built by a cinephile, for cinephiles.*
+The [MIT licence](LICENSE) covers the code. Programme information comes from venues and listing sources including [L-CUT](https://lcutlondon.com/). Film metadata and artwork come from [The Movie Database](https://www.themoviedb.org/). This product uses the TMDB API but is not endorsed or certified by TMDB.

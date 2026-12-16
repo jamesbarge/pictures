@@ -38,10 +38,10 @@ import { today as todayStore } from '$lib/stores/today.svelte';
  *
  * Must be called during component initialisation (it registers an `$effect`).
  *
- * @param serverNow `data.renderedAt` — the epoch ms the page data was built,
+ * @param serverNow Reads `data.renderedAt` — the epoch ms the page data was built,
  *                  carried in the payload so it survives ISR caching.
  */
-export function hydrationSafeClock(serverNow: number) {
+export function hydrationSafeClock(serverNow: () => number) {
 	let hydrated = $state(false);
 
 	$effect(() => {
@@ -51,11 +51,11 @@ export function hydrationSafeClock(serverNow: number) {
 	return {
 		/** Epoch ms: the server's instant until hydration commits, live after. */
 		get now(): number {
-			return hydrated ? Date.now() : serverNow;
+			return hydrated ? Date.now() : serverNow();
 		},
 		/** London civil date: the server's until hydration commits, live after. */
 		get today(): string {
-			return hydrated ? todayStore.value : toLondonDateStr(new Date(serverNow));
+			return hydrated ? todayStore.value : toLondonDateStr(new Date(serverNow()));
 		}
 	};
 }
