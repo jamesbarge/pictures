@@ -88,6 +88,6 @@ Notes:         <any anomaly reason, error message, or "clean run">
 
 - **Never use `--apply` flags or destructive subcommands** unless the user already approved them in this session.
 - **Don't background the npm run** — first-time local validation needs visible output.
-- **If a cinema is in the BFI IMAX known-broken list** (`tasks/bfi-imax-regression-2026-04-28.md`), warn before running.
+- **If a cinema is in the BFI IMAX known-broken list** ([April incident](https://github.com/jamesbarge/pictures/blob/4353442511bce16f953064cfd0a73d9b702f2332/tasks/bfi-imax-regression-2026-04-28.md)), warn before running.
 - **Ollama is optional** — if `OLLAMA_URL` isn't set or Ollama isn't running, vision-mode cinemas (Phoenix, Barbican) will fail soft to HTML parsing. That's expected.
 - **Database writes** happen as part of the scrape pipeline — the new screenings, scraper_runs row, and any normalized titles are persisted on success. There's no `--dry-run` for individual scrapers.

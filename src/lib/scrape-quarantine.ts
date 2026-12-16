@@ -3,7 +3,7 @@
  *
  * A cinema is quarantined when its most recent N scraper_runs are all
  * `status=success` AND `screening_count=0`. This is the exact failure mode
- * BFI IMAX exhibited in tasks/bfi-imax-regression-2026-04-28.md — the
+ * BFI IMAX exhibited on 28 April 2026. The
  * scraper completes cleanly but extracts nothing because the page structure
  * changed.
  *

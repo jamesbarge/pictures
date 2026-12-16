@@ -16,7 +16,7 @@
  *   npm run reconcile:apply -- <cinemaId>                  # delete planned rows
  *   npm run reconcile:plan -- <cinemaId> --force-large     # bypass the 40% cap (still dry)
  *
- * Hard guards (all non-negotiable — see plans/009-sourceid-phantom-reconcile.md):
+ * Hard guards for reconciliation:
  *   1. Exactly one cinemaId per invocation; it must exist in the cinema registry.
  *   2. A successful scrape of that cinema must have completed within the last
  *      2 hours (scraper_runs) — reconciling against a stale scrape would

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildPostHogConfig } from './posthog-config';
 
 // Regression cover for the two config faults that made every PostHog number
-// untrustworthy for months (see changelogs/2026-07-27-posthog-identity-and-pageview.md).
+// untrustworthy for months (corrected on 27 July 2026).
 // PostHog is key-disabled in CI (`PUBLIC_POSTHOG_KEY: ''`), so an E2E test would
 // be vacuous there — these assertions are the real gate.
 describe('buildPostHogConfig', () => {

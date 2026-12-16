@@ -34,7 +34,7 @@
   no `ClerkProvider`, no `hooks.server.ts`, and no `App.Locals.auth`. Do not re-add any of them.
 - Why: 0 identified users out of 1,492 in 90 days, while production shipped a `pk_test_` dev-instance
   key that broke clerk-js and caused 68% of all client exceptions. See
-  `changelogs/2026-07-27-remove-clerk-from-frontend.md`.
+  [the archived decision](https://github.com/jamesbarge/pictures/blob/4353442511bce16f953064cfd0a73d9b702f2332/changelogs/2026-07-27-remove-clerk-from-frontend.md).
 - `/sign-in` and `/sign-up` survive **only** as 307 redirects to `/` so old links don't 404
   (`tests/mobile.spec.ts` asserts this). Their `+page.svelte` files are deliberately empty stubs.
 - Clerk still exists in the **root Next.js app** for admin auth, `/api/webhooks/clerk` and
