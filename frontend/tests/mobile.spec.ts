@@ -134,6 +134,78 @@ test.describe('Mobile Responsive — iPhone 12 Pro (390x844)', () => {
 			expect(fontSize).toBeGreaterThanOrEqual(16);
 		});
 
+		test('Text view keeps the time beside a wrapping title and the cinema below it', async ({ page }) => {
+			// Navigate client-side so we can supply a repeatable screening before
+			// Svelte renders it. SvelteKit's page data uses indices into a flat array.
+			const titleText = 'LONDON FILM WEEK PRESENTS WOMAN UNKNOWN (126MIN) (PREVIEW)';
+			const cinemaText = 'THE GARDEN CINEMA';
+			await page.route(`${BASE}/__data.json*`, async (route) => {
+				const response = await route.fetch();
+				const payload = await response.json();
+				const data = payload.nodes.at(-1).data;
+				const [home] = data;
+				const [first] = data[home.screenings];
+				const screening = data[first];
+				data[home.screenings] = [first];
+				data[home.sleepers] = {};
+				data[screening.datetime] = new Date(Date.now() + 86_400_000).toISOString();
+				data[data[screening.film].title] = titleText;
+				data[data[screening.cinema].name] = cinemaText;
+				await route.fulfill({ response, json: payload });
+			});
+			await page.goto(`${BASE}/about`);
+			const menu = await openDrawer(page);
+			await menu.getByRole('link', { name: 'pictures london, what’s on' }).click();
+			await expect(page.locator('section.day article.card')).toHaveCount(1);
+			const drawer = await openDrawer(page);
+			await drawer.getByRole('radio', { name: 'Text view' }).click();
+			await drawer.getByRole('button', { name: /^Done/ }).click();
+
+			const row = page.locator('.text-row');
+			await expect(row.locator('.title')).toHaveText(titleText);
+			await expect(row.locator('.feature')).toContainText('WOMAN UNKNOWN');
+			await expect(row.locator('.cinema')).toHaveText(cinemaText);
+			await page.evaluate(() => document.fonts.ready);
+
+			for (const width of [360, 390, 430]) {
+				await page.setViewportSize({ width, height: 844 });
+				const layout = await row.evaluate((el) => {
+					const measure = (selector: string) => {
+						const cell = el.querySelector(selector)!;
+						const { x, y, bottom, height, width } = cell.getBoundingClientRect();
+						return {
+							x, y, bottom, width,
+							lines: height / parseFloat(getComputedStyle(cell).lineHeight),
+							clipped: cell.scrollWidth > cell.clientWidth + 1 || cell.scrollHeight > cell.clientHeight + 1
+						};
+					};
+					return {
+						time: measure('.time'), title: measure('.title'), cinema: measure('.cinema'),
+						feature: measure('.feature'),
+						rowBottom: el.getBoundingClientRect().bottom
+					};
+				});
+				const { time, title, cinema, feature, rowBottom } = layout;
+				expect(time.width).toBe(48);
+				expect(time.y).toBe(title.y);
+				expect(title.lines).toBeCloseTo(2);
+				expect(feature.lines).toBeCloseTo(1);
+				expect(feature.y).toBeGreaterThan(title.y);
+				expect(cinema.x).toBe(title.x);
+				expect(cinema.y).toBeGreaterThanOrEqual(title.bottom);
+				expect(cinema.bottom).toBeLessThanOrEqual(rowBottom);
+				expect([time, title, feature, cinema].some((cell) => cell.clipped), `${width}px`).toBe(false);
+			}
+
+			await page.setViewportSize({ width: 640, height: 844 });
+			// The wider layout puts these three labels back on a single line.
+			const tops = await row.locator('.time, .title, .cinema').evaluateAll((cells) =>
+				cells.map((cell) => cell.getBoundingClientRect().top)
+			);
+			expect(tops).toHaveLength(3);
+			expect(new Set(tops).size).toBe(1);
+		});
+
 		test('Done button closes the drawer', async ({ page }) => {
 			await gotoHomeHydrated(page);
 			const drawer = await openDrawer(page);
