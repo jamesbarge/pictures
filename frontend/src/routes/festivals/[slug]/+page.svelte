@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { toCardScreening } from '$lib/components/calendar/card-shapes';
 	import FilmCard from '$lib/components/calendar/FilmCard.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { groupBy } from '$lib/utils';
@@ -45,7 +46,7 @@
 					{#if film}
 						<FilmCard
 							film={{ id: film.id, title: film.title, year: film.year, director: film.directors?.[0] ?? null, runtime: film.runtime, genres: film.genres ?? [], posterUrl: film.posterUrl }}
-							screenings={screenings.map((s) => ({ id: s.id, datetime: s.datetime, cinemaName: s.cinema?.name ?? '', cinemaSlug: s.cinema?.id ?? '', bookingUrl: s.bookingUrl }))}
+							screenings={screenings.map(toCardScreening)}
 							priority={i === 0}
 						/>
 					{/if}

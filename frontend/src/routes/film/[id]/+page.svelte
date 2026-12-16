@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ticketLabel, nextTicket } from '$lib/tickets';
 	import LetterboxdRatingReveal from '$lib/components/film/LetterboxdRatingReveal.svelte';
 	import FilmSidebar from '$lib/components/film/FilmSidebar.svelte';
 	import CalendarPopover from '$lib/components/filters/CalendarPopover.svelte';
@@ -71,6 +72,7 @@
 	});
 
 	const nextScreening = $derived(futureScreenings[0]);
+	const ticket = $derived(nextTicket(futureScreenings));
 
 	const nextScreeningLabel = $derived.by(() => {
 		if (!nextScreening) return null;
@@ -222,24 +224,24 @@
 		{/if}
 
 		<div class="cta-row">
-			{#if nextScreening}
+			{#if ticket}
 				<a
 					class="cta primary"
-					href={nextScreening.bookingUrl}
+					href={ticket.bookingUrl}
 					target="_blank"
 					rel="noopener noreferrer"
 					onclick={() => trackBookingClick({
 						filmId: film.id,
 						filmTitle: film.title,
-						screeningId: nextScreening.id,
-						screeningTime: nextScreening.datetime,
-						cinemaId: nextScreening.cinema?.id,
-						cinemaName: nextScreening.cinema?.name,
-						format: nextScreening.format,
-						bookingUrl: nextScreening.bookingUrl
+						screeningId: ticket.id,
+						screeningTime: ticket.datetime,
+						cinemaId: ticket.cinema?.id,
+						cinemaName: ticket.cinema?.name,
+						format: ticket.format,
+						bookingUrl: ticket.bookingUrl
 					}, 'film_detail')}
 				>
-					Book next showing <span class="cta-detail">{formatTime(nextScreening.datetime)}, {nextScreening.cinema?.shortName ?? nextScreening.cinema?.name}</span>
+					{ticketLabel(ticket)} <span class="cta-detail">{fullDayLabel(toLondonDateStr(ticket.datetime))} {formatTime(ticket.datetime)}, {ticket.cinema?.shortName ?? ticket.cinema?.name}</span>
 				</a>
 			{/if}
 			<button
@@ -329,7 +331,7 @@
 				href={s.bookingUrl}
 				target="_blank"
 				rel="noopener noreferrer"
-				aria-label="Book {formatTime(s.datetime)} at {cinemaName}"
+				aria-label="{ticketLabel(s)} · {formatTime(s.datetime)} at {cinemaName}"
 				onclick={() => trackBookingClick({
 					filmId: film.id,
 					filmTitle: film.title,
@@ -343,6 +345,9 @@
 			>
 				<div class="row-cinema">
 					<span class="cinema-name">{cinemaName}</span>
+					{#if s.availabilityStatus === 'sold_out' || s.availabilityStatus === 'returns'}
+						<strong class="text-xs">{ticketLabel(s)}</strong>
+					{/if}
 					{#if s.cinema?.shortName && s.cinema.shortName !== cinemaName}
 						<span class="cinema-sub">{s.cinema.shortName}</span>
 					{/if}

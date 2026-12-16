@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ticketLabel } from '$lib/tickets';
 	import { formatTime, getPosterImageAttributes } from '$lib/utils';
 	import { trackScreeningClick } from '$lib/analytics/posthog';
 	import { formatLabel, type CardFilm, type CardScreening } from './card-shapes';
@@ -157,6 +158,7 @@
 				{#each visible as s (s.id)}
 					<a
 						class="screening-line"
+						aria-label="{ticketLabel(s)} · {formatTime(s.datetime)}, {s.cinemaName}"
 						href={s.bookingUrl ?? `/film/${film.id}`}
 						target={s.bookingUrl ? '_blank' : undefined}
 						rel={s.bookingUrl ? 'noopener noreferrer' : undefined}
@@ -164,6 +166,9 @@
 					>
 						<time class="screening-time" datetime={s.datetime}>{formatTime(s.datetime)}</time>
 						<span class="screening-cinema">{s.cinemaName.toUpperCase()}</span>
+						{#if s.availabilityStatus === 'sold_out'}
+							<strong class="pr-2 text-xs whitespace-nowrap">Was sold out</strong>
+						{/if}
 					</a>
 				{/each}
 			</div>

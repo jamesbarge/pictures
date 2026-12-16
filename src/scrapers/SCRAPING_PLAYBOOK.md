@@ -2,6 +2,10 @@
 
 Operational guide for scraper changes and incident response.
 
+## Availability observations
+
+Savoy reports `IsSoldOut: "Y"` even on performances with `IsOpenForSale: true`. The sell-out wins. Only an explicit `"N"` with open sales confirms availability. Keep published Lexi sell-outs, using the film link when there is no performance link. Continue to exclude closed Lexi events without a sell-out signal. Missing and unknown observations leave stored status and its timestamp untouched. A later positive observation reopens sales. Curzon requires a boolean and Picturehouse requires a numeric 0 or 1.
+
 ## When To Update This File
 Update this playbook whenever you:
 - Change selectors or extraction logic in a scraper

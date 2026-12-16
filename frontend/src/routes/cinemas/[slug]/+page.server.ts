@@ -1,3 +1,4 @@
+import type { TicketObservation } from '$lib/tickets';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { apiFetch } from '$lib/server/api';
@@ -23,7 +24,7 @@ interface CinemaResponse {
 		imageUrl: string | null;
 		description: string | null;
 	};
-	screenings: Array<{
+	screenings: Array<TicketObservation & {
 		id: string;
 		datetime: string;
 		format: string | null;
@@ -48,6 +49,8 @@ export const load: PageServerLoad = async ({ params, fetch, setHeaders }) => {
 			id: s.id,
 			datetime: s.datetime,
 			format: s.format,
+			availabilityStatus: s.availabilityStatus,
+			availabilityCheckedAt: s.availabilityCheckedAt,
 			bookingUrl: s.bookingUrl,
 			film: {
 				id: s.film.id,

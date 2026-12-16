@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ticketLabel } from '$lib/tickets';
 	import { formatTime, getPosterImageAttributes } from '$lib/utils';
 	import FittedTitleCanvas from '$lib/components/pretext/FittedTitleCanvas.svelte';
 	import { trackScreeningClick } from '$lib/analytics/posthog';
@@ -113,7 +114,7 @@
 						class="screening-pill"
 						target={screening.bookingUrl ? '_blank' : undefined}
 						rel={screening.bookingUrl ? 'noopener noreferrer' : undefined}
-						aria-label="{screening.bookingUrl ? 'Book' : 'View'} {film.title} at {formatTime(screening.datetime)}, {screening.cinemaName}"
+						aria-label="{screening.bookingUrl ? ticketLabel(screening) : 'View'} {film.title} at {formatTime(screening.datetime)}, {screening.cinemaName}"
 						onclick={() => trackScreeningClick({
 							filmId: String(film.id),
 							filmTitle: film.title,
@@ -125,6 +126,9 @@
 					>
 						<time class="font-semibold" datetime={screening.datetime}>{formatTime(screening.datetime)}</time>
 						<span>{screening.cinemaName}</span>
+						{#if screening.availabilityStatus === 'sold_out'}
+							<strong class="text-xs">Was sold out</strong>
+						{/if}
 					</a>
 				{/each}
 				{#if overflowCount > 0}

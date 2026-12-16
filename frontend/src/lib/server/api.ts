@@ -1,3 +1,4 @@
+import type { TicketObservation } from '$lib/tickets';
 import { env } from '$env/dynamic/private';
 import { ApiError } from '$lib/api/client';
 
@@ -20,7 +21,7 @@ export async function apiFetch<T>(path: string, fetchFn: typeof globalThis.fetch
 }
 
 /** One `/api/screenings` row, typed to the fields the poster pages read. */
-export interface ApiScreening {
+export interface ApiScreening extends TicketObservation {
 	id: string;
 	datetime: string;
 	format: string | null;
@@ -46,6 +47,8 @@ export function slimScreening(s: ApiScreening) {
 		id: s.id,
 		datetime: s.datetime,
 		format: s.format,
+		availabilityStatus: s.availabilityStatus,
+		availabilityCheckedAt: s.availabilityCheckedAt,
 		bookingUrl: s.bookingUrl,
 		film: {
 			id: s.film.id,

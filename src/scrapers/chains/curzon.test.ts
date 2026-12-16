@@ -91,6 +91,16 @@ describe("CurzonScraper.convertToRawScreenings — runtime capture", () => {
     return internals.convertToRawScreenings(makeResponse(film), venue);
   }
 
+  it("does not infer availability from absent or malformed Vista flags", () => {
+    const scraper = createCurzonScraper();
+    const statuses = [true, false, null, undefined, "false"].map(isSoldOut => {
+      const data = makeResponse({});
+      Object.assign(data.showtimes[0], { isSoldOut });
+      return scraper["convertToRawScreenings"](data as never, venue)[0].availabilityStatus;
+    });
+    expect(statuses).toEqual(["sold_out", "available", undefined, undefined, undefined]);
+  });
+
   it("forwards runtimeInMinutes from the Vista film payload", () => {
     const screenings = convert({ runtimeInMinutes: 137 });
     expect(screenings).toHaveLength(1);

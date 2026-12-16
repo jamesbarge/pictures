@@ -23,6 +23,8 @@ export const load: PageServerLoad = async ({ fetch, setHeaders }) => {
 			id: s.id,
 			datetime: s.datetime,
 			format: s.format,
+			availabilityStatus: s.availabilityStatus,
+			availabilityCheckedAt: s.availabilityCheckedAt,
 			bookingUrl: s.bookingUrl,
 			film: {
 				id: s.film.id,

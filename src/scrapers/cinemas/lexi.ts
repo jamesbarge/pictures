@@ -12,6 +12,7 @@
  */
 
 import type { RawScreening, ScraperConfig, CinemaScraper } from "../types";
+import { savoyAvailability } from "../platforms/savoy";
 import { CHROME_USER_AGENT } from "../constants";
 import { checkHealth } from "../utils/health-check";
 import { ukLocalToUTC } from "../utils/date-parser";
@@ -185,9 +186,10 @@ export class LexiScraper implements CinemaScraper {
       const cleanedTitle = this.cleanTitle(film.Title);
 
       for (const perf of film.Performances) {
-        // Skip sold out or closed for sale
-        if (perf.IsSoldOut === "Y") continue;
-        if (!perf.IsOpenForSale) continue;
+        const availabilityStatus = savoyAvailability(perf);
+        // A published sell-out is still a showing. Keep the existing exclusion
+        // of other closed performances, which may be private or cancelled.
+        if (!perf.IsOpenForSale && availabilityStatus !== "sold_out") continue;
 
         // Parse datetime from StartDate + StartTime
         const datetime = this.parseDateTime(perf.StartDate, perf.StartTime);
@@ -197,14 +199,14 @@ export class LexiScraper implements CinemaScraper {
         if (datetime < now) continue;
 
         // Build booking URL
-        const bookingUrl = perf.URL.startsWith("http")
-          ? perf.URL
-          : this.config.baseUrl + "/TheLexiCinema.dll/" + perf.URL;
+        const link = perf.URL || film.URL || "Home";
+        const bookingUrl = new URL(link, this.config.baseUrl + "/TheLexiCinema.dll/").href;
 
         screenings.push({
           filmTitle: cleanedTitle,
           datetime,
           bookingUrl,
+          availabilityStatus,
           sourceId: "lexi-" + film.ID + "-" + perf.ID,
         });
       }

@@ -922,10 +922,19 @@ async function insertScreening(
     return "unchanged";
   }
 
+  const now = new Date();
+  const status = screening.availabilityStatus;
+  // Missing or inconclusive evidence cannot reopen a previous sell-out.
+  // Use the same observation on every path, including concurrent upserts.
+  const availability = status && status !== "unknown" ? {
+    availabilityStatus: status,
+    availabilityCheckedAt: now,
+    isSoldOut: status === "sold_out",
+  } : {};
+
   if (duplicate) {
     // Update existing. Always set filmId so source_id-matched rows whose previous
     // film resolution was wrong (e.g. pre-PR-#472 LLM misclassification) get healed.
-    const now = new Date();
     const isFilmIdFlip = duplicate.filmId !== filmId;
     if (isFilmIdFlip) {
       // Observability: log when a re-scrape changes the film_id of an existing
@@ -958,11 +967,7 @@ async function insertScreening(
           isRelaxedScreening: metadata.isRelaxedScreening,
           season: metadata.season,
           bookingUrl: screening.bookingUrl,
-          // Update availability if provided by scraper
-          ...(screening.availabilityStatus && {
-            availabilityStatus: screening.availabilityStatus,
-            availabilityCheckedAt: now,
-          }),
+          ...availability,
           scrapedAt: now,
           updatedAt: now,
         })
@@ -998,7 +1003,6 @@ async function insertScreening(
   //     source at a different datetime updates the existing row in place.
   //   - Without sourceId: fall back to the legacy (film_id, cinema_id, datetime)
   //     unique index for the handful of scrapers that don't emit source_ids.
-  const now = new Date();
   const baseValues = {
     id: uuidv4(),
     filmId,
@@ -1019,8 +1023,7 @@ async function insertScreening(
     sourceId: screening.sourceId,
     scrapedAt: now,
     isFestivalScreening: !!screening.festivalSlug,
-    availabilityStatus: screening.availabilityStatus ?? null,
-    availabilityCheckedAt: screening.availabilityStatus ? now : null,
+    ...availability,
   };
 
   if (screening.sourceId) {
@@ -1039,6 +1042,7 @@ async function insertScreening(
         datetime: screening.datetime,
         scrapedAt: now,
         bookingUrl: screening.bookingUrl,
+        ...availability,
         updatedAt: now,
       },
     });
@@ -1048,6 +1052,7 @@ async function insertScreening(
       set: {
         scrapedAt: now,
         bookingUrl: screening.bookingUrl,
+        ...availability,
         updatedAt: now,
       },
     });
