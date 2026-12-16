@@ -562,7 +562,7 @@ export async function processScreenings(
     }
     // The release year is part of a film's identity: a venue showing Hammer's
     // Dracula (1958) and Jude's (2025) needs two groups, or one year wins both.
-    const releaseYear = releaseYearHint(screening.year);
+    const releaseYear = releaseYearHint(releaseYears(screening.filmTitle, screening.year).cacheYear);
     const key = normalizeTitle(matchingTitle) + (releaseYear ? ` (${releaseYear})` : "");
     if (!screeningsByFilm.has(key)) {
       screeningsByFilm.set(key, []);
@@ -622,6 +622,17 @@ export async function processScreenings(
             continue;
           }
 
+          // An undated listing may select the title default. A stable source
+          // already assigned to another dated namesake carries stronger
+          // evidence. Keep that association while refreshing show metadata.
+          const defaultFilm = filmCache.byTitle?.get(normalizedTitle);
+          const preserveIds = defaultFilm?.id === filmId &&
+            !releaseYearHint(releaseYears(firstScreening.filmTitle, firstScreening.year).cacheYear)
+            ? new Set(filmCache.namesakes.get(normalizedTitle)
+              ?.filter(f => f.id !== filmId && f.year != null && f.year !== defaultFilm.year)
+              .map(f => f.id))
+            : undefined;
+
           // Insert screenings (normalize timestamps to zero seconds/ms).
           // 15s ceiling per screening: covers checkForDuplicate + insert/update.
           // Connection-shaped failures are deferred for an end-of-venue retry
@@ -635,7 +646,7 @@ export async function processScreenings(
                 withDbTimeout(
                   insertScreening(filmId, cinemaId, normalizedScreening, () => {
                     postWriteFailures++;
-                  }),
+                  }, preserveIds),
                   15_000,
                   label,
                 ),
@@ -741,6 +752,30 @@ export async function processScreenings(
   return result;
 }
 
+function releaseYears(title: string, scraperYear?: number) {
+  // Extract year from title as a hint for TMDB matching if scraper didn't provide one
+  // A decoration year ("Akira (2025 Re-release)") dates the re-release, so it
+  // may inform TMDB on a cache miss but must not pick between cached namesakes.
+  let yearFromDecoration = false;
+  if (!scraperYear) {
+    const yearMatch = title.match(/\((\d{4})\)\s*$/);
+    if (yearMatch) {
+      scraperYear = parseInt(yearMatch[1], 10);
+    } else {
+      // A release year behind a decoration counts too: "Frankenstein (1931) on
+      // 35mm". Past years only, because a decoration year such as "(2026
+      // Re-release)" is the screening year.
+      const { extractedYear } = cleanFilmTitleWithMetadata(title);
+      if (extractedYear && extractedYear < new Date().getFullYear()) {
+        scraperYear = extractedYear;
+        yearFromDecoration = !title.includes(`(${extractedYear})`);
+      }
+    }
+  }
+  const cacheYear = yearFromDecoration ? undefined : scraperYear;
+  return { cacheYear, searchYear: scraperYear };
+}
+
 /**
  * Get existing film or create new one with TMDB enrichment
  * Uses multi-source poster fallback when TMDB poster unavailable
@@ -776,26 +811,8 @@ async function getOrCreateFilm(
     cleanedTitle = cleanFilmTitle(title);
   }
 
-  // Extract year from title as a hint for TMDB matching if scraper didn't provide one
-  // A decoration year ("Akira (2025 Re-release)") dates the re-release, so it
-  // may inform TMDB on a cache miss but must not pick between cached namesakes.
-  let yearFromDecoration = false;
-  if (!scraperYear) {
-    const yearMatch = title.match(/\((\d{4})\)\s*$/);
-    if (yearMatch) {
-      scraperYear = parseInt(yearMatch[1], 10);
-    } else {
-      // A release year behind a decoration counts too: "Frankenstein (1931) on
-      // 35mm". Past years only, because a decoration year such as "(2026
-      // Re-release)" is the screening year.
-      const { extractedYear } = cleanFilmTitleWithMetadata(title);
-      if (extractedYear && extractedYear < new Date().getFullYear()) {
-        scraperYear = extractedYear;
-        yearFromDecoration = !title.includes(`(${extractedYear})`);
-      }
-    }
-  }
-  const cacheYear = yearFromDecoration ? undefined : scraperYear;
+  const { cacheYear, searchYear } = releaseYears(title, scraperYear);
+  scraperYear = searchYear;
 
   // Use canonical title for matching (without version suffixes like "Final Cut").
   // This ensures "Apocalypse Now" and "Apocalypse Now : Final Cut" match to the
@@ -898,7 +915,8 @@ async function insertScreening(
   filmId: string,
   cinemaId: string,
   screening: RawScreening,
-  onPostWriteFailure?: (error: unknown) => void
+  onPostWriteFailure?: (error: unknown) => void,
+  preserveIds?: ReadonlySet<string>
 ): Promise<ScreeningWriteOutcome> {
   // Classify screening metadata (event type, format, accessibility)
   const metadata = await classifyScreening(screening);
@@ -906,14 +924,21 @@ async function insertScreening(
   // Check for duplicate screenings (exact match + normalized title dedup + source_id).
   // The sourceId match (Layer 0 of checkForDuplicate) lets us update an existing
   // row's filmId when a re-scrape resolves the same source_id to a different film.
-  const { duplicate, shouldSkip } = await checkForDuplicate(
+  const { duplicate, shouldSkip, ticketRescheduled } = await checkForDuplicate(
     filmId,
     cinemaId,
     screening.datetime,
     normalizeTitle,
     screening.sourceId,
-    screening.previousSourceId
+    screening.previousSourceId,
+    screening.calendarUrl
   );
+
+  // A different film ID can only match through a source ID or a verified
+  // handoff. An undated observation must preserve the earlier namesake.
+  if (duplicate && screening.sourceId && preserveIds?.has(duplicate.filmId)) {
+    filmId = duplicate.filmId;
+  }
 
   if (shouldSkip) {
     return "unchanged";
@@ -938,7 +963,9 @@ async function insertScreening(
         .update(screeningsTable)
         .set({
           filmId,
-          ...(screening.previousSourceId && duplicate.sourceId === screening.previousSourceId
+          ...(screening.previousSourceId && duplicate.sourceId &&
+              (duplicate.sourceId.startsWith("close-up-search-") ||
+               ticketRescheduled)
             ? { sourceId: screening.sourceId }
             : {}),
           // Always update datetime — a re-scrape may correct a BST-shift bug

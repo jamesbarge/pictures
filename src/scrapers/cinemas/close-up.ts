@@ -627,6 +627,25 @@ export class CloseUpCinemaScraper extends BaseScraper {
       screenings.push(...pageHtmlScreenings);
     }
 
+    // A programme page can cover several performances. Only offer the URL
+    // as a fallback for changed times or titles when it identifies one show
+    // on this London day across the whole incoming calendar.
+    const perDay = new Map<string, RawScreening[]>();
+    for (const row of screenings) {
+      const page = row.calendarUrl ?? row.bookingUrl;
+      if (!page.startsWith(`${this.config.baseUrl}/film_programmes/`)) {
+        delete row.calendarUrl;
+        continue;
+      }
+      const key = `${CloseUpCinemaScraper.londonDay(row.datetime).getTime()}|${page}`;
+      const group = perDay.get(key) ?? [];
+      group.push(row);
+      perDay.set(key, group);
+    }
+    for (const group of perDay.values()) {
+      if (group.length > 1) for (const row of group) delete row.calendarUrl;
+    }
+
     console.log(`[${this.config.cinemaId}] Found ${screenings.length} future screenings (JSON: ${jsonCount}, HTML: ${htmlCount})`);
     return screenings;
   }
@@ -677,6 +696,7 @@ export class CloseUpCinemaScraper extends BaseScraper {
           filmTitle: title,
           ...creditsFor(show.film_url, title),
           previousSourceId: searchSourceId(datetime, title),
+          calendarUrl: show.film_url ? normalizeUrl(show.film_url, this.config.baseUrl) : undefined,
           datetime,
           bookingUrl,
           sourceId,

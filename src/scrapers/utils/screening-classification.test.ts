@@ -140,3 +140,22 @@ it("reuses the existing calendar screening when a ticket ID and corrected film a
     s => s, "close-up-60244-2026-12-19T16:30:00.000Z", old.sourceId);
   expect(match).toEqual({ duplicate: old, shouldSkip: false });
 });
+
+it("a rescheduled Close-Up performance needs a unique calendar listing for the programme", async () => {
+  const old = { id: "screening", filmId: "old-film", sourceId: "close-up-search-old-time" };
+  const match = () => checkForDuplicate("new-film", "close-up-cinema", new Date("2026-12-19T16:30Z"),
+    s => s, "close-up-60244-2026-12-19T16:30:00.000Z", "close-up-search-new-time", "https://example.com/show");
+  query.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([old]);
+  expect((await match()).duplicate).toEqual(old);
+  query.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([old, { ...old, id: "second" }]).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+  expect((await match()).duplicate).toBeNull();
+});
+
+it("recognises the same ticket number after a start time changes", async () => {
+  const old = { id: "show", filmId: "film", sourceId: "close-up-60244-2026-12-19T16:00:00.000Z" };
+  query.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([old]);
+  const row = await checkForDuplicate("film", "close-up-cinema", new Date("2026-12-19T16:30Z"),
+    s => s, "close-up-60244-2026-12-19T16:30:00.000Z", "close-up-search-day-title");
+  expect(row).toMatchObject({ duplicate: old, ticketRescheduled: true });
+});

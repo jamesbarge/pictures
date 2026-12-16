@@ -8,7 +8,7 @@
 
 import { db } from "@/db";
 import { films, screenings as screeningsTable } from "@/db/schema";
-import { eq, and, gte, lte } from "drizzle-orm";
+import { eq, and, gte, lte, like, sql } from "drizzle-orm";
 import {
   classifyEvent,
   likelyNeedsClassification,
@@ -144,6 +144,7 @@ interface DuplicateCheckResult {
   duplicate: typeof screeningsTable.$inferSelect | null;
   /** Whether this screening should be skipped (same time, different filmId but same normalized title). */
   shouldSkip: boolean;
+  ticketRescheduled?: boolean;
 }
 
 /**
@@ -166,7 +167,8 @@ export async function checkForDuplicate(
   datetime: Date,
   normalizeTitle: (title: string) => string,
   sourceId?: string,
-  previousSourceId?: string
+  previousSourceId?: string,
+  calendarUrl?: string
 ): Promise<DuplicateCheckResult> {
   // Layer 0: same (cinemaId, sourceId) regardless of filmId or datetime.
   //
@@ -220,6 +222,32 @@ export async function checkForDuplicate(
       eq(screeningsTable.sourceId, previousSourceId)
     )).limit(1);
     if (earlier) return { duplicate: earlier, shouldSkip: false };
+
+    const sameDay = sql`(${screeningsTable.datetime} AT TIME ZONE 'Europe/London')::date =
+            (${datetime.toISOString()}::timestamptz AT TIME ZONE 'Europe/London')::date`;
+    const ticket = /^close-up-([0-9]+)-/.exec(sourceId);
+    if (ticket && cinemaId === "close-up-cinema") {
+      const previous = await db.select().from(screeningsTable).where(and(
+        eq(screeningsTable.cinemaId, cinemaId),
+        like(screeningsTable.sourceId, `close-up-${ticket[1]}-%`),
+        sameDay
+      )).limit(2);
+      if (previous.length === 1) {
+        return { duplicate: previous[0], shouldSkip: false, ticketRescheduled: true };
+      }
+    }
+
+    // A reschedule or a title edit changes the calendar key. Only promote
+    // an unambiguous search listing for the very same programme and day.
+    if (calendarUrl && cinemaId === "close-up-cinema") {
+      const rows = await db.select().from(screeningsTable).where(and(
+        eq(screeningsTable.cinemaId, cinemaId),
+        like(screeningsTable.sourceId, "close-up-search-%"),
+        eq(screeningsTable.bookingUrl, calendarUrl),
+        sameDay
+      )).limit(2);
+      if (rows.length === 1) return { duplicate: rows[0], shouldSkip: false };
+    }
   }
 
   // Layer 1.5: Same filmId + cinemaId within ±2 minutes (catches sub-minute timestamp drift)

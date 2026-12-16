@@ -342,9 +342,20 @@ it("scopes reviewed credits to both the programme URL and film, on HTML and JSON
   const rows = await internals.parsePages([json, html]);
   expect(rows).toHaveLength(4);
   expect(rows[0].bookingUrl).toContain("ticketsource");
+  expect(rows[0].calendarUrl).toBe(BASE + url);
   expect(rows[0].previousSourceId).toBe("close-up-search-2026-10-19T15:30:00.000Z-the-gospel-according-to-matthew");
   for (const row of rows.slice(0, 2)) {
     expect(row).toMatchObject({ year: 1964, director: "Pier Paolo Pasolini", runtime: 138 });
   }
   expect(rows.slice(2).every(row => !row.year && !row.director)).toBe(true);
+});
+
+it("does not infer a ticket handoff from a shared programme link on one day", async () => {
+  const { internals } = scraperWith(liveSite());
+  const rows = await internals.parsePages([showsScript([
+    { id: "11", title: "Stalker", show_time: "2026-10-19 16:30:00" },
+    { id: "12", title: "Stalker", show_time: "2026-10-19 20:00:00" },
+  ])]);
+  expect(rows).toHaveLength(2);
+  expect(rows.every(row => !row.calendarUrl)).toBe(true);
 });

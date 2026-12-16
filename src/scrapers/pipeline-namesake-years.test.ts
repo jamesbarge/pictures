@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   inserted: vi.fn(),
+  updated: vi.fn(),
+  duplicate: vi.fn(),
+  cache: vi.fn(),
   lookup: vi.fn(),
   tmdb: vi.fn(),
   poster: vi.fn(),
@@ -16,7 +19,7 @@ vi.mock("@/db", () => ({
     insert: () => ({ values: (values: unknown) => ({
       onConflictDoUpdate: async () => { mocks.inserted(values); },
     }) }),
-    update: () => ({ set: () => ({ where: async () => {} }) }),
+    update: () => ({ set: (value: unknown) => ({ where: async () => { mocks.updated(value); } }) }),
   },
   // A real ceiling, so the year-conflict path's own 8s timeout can fire.
   withDbTimeout: <T,>(p: Promise<T>, ms: number) =>
@@ -38,12 +41,12 @@ vi.mock("@/lib/title-extraction", () => ({
 }));
 vi.mock("./utils/screening-classification", () => ({
   classifyScreening: async () => ({}),
-  checkForDuplicate: async () => ({ duplicate: null, shouldSkip: false }),
+  checkForDuplicate: mocks.duplicate,
 }));
 vi.mock("./seasons/season-linker", () => ({ linkFilmToMatchingSeasons: async () => 0 }));
 vi.mock("./utils/film-matching", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./utils/film-matching")>()),
-  initFilmCache: async () => ({}),
+  initFilmCache: mocks.cache,
   lookupFilmInCache: mocks.lookup,
   logCacheStats: () => {},
   matchAndCreateFromTMDB: mocks.tmdb,
@@ -67,6 +70,9 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
+  mocks.updated.mockClear();
+  mocks.cache.mockReset().mockResolvedValue({ byTitle: new Map(), namesakes: new Map() });
+  mocks.duplicate.mockReset().mockResolvedValue({ duplicate: null, shouldSkip: false });
   mocks.inserted.mockClear();
   mocks.unmatched.mockClear();
   mocks.fuzzy.mockClear();
@@ -131,6 +137,31 @@ describe("release years reach the film cache", () => {
     }]);
     expect(mocks.poster.mock.calls[0].slice(5)).toEqual(["https://example.com/hammer.jpg", true]);
   });
+
+  it.each([
+    [undefined, "hammer", "Dracula", "same"],
+    [undefined, "hammer", "Dracula (2026 Re-release)", "same"],
+    [undefined, "hammer", "Dracula", "close-up-search-day-title"],
+    [2025, "jude", "Dracula", "same"],
+  ] as const)(
+    "keeps a dated namesake on the same source unless a new release year is supplied (%s)",
+    async (year, expected, title, prior) => {
+      const jude = { id: "jude", year: 2025, posterUrl: "p.jpg" };
+      const hammer = { id: "hammer", year: 1958 };
+      mocks.cache.mockResolvedValue({
+        byTitle: new Map([["dracula", jude]]), namesakes: new Map([["dracula", [hammer, jude]]]),
+      });
+      mocks.lookup.mockReturnValue(jude);
+      mocks.duplicate.mockResolvedValue({
+        duplicate: { id: "show", sourceId: prior, filmId: "hammer" }, shouldSkip: false,
+      });
+      const transition = prior.startsWith("close-up-");
+      await processScreenings(transition ? "close-up-cinema" : "riverside-studios", [{
+        ...at("2026-10-30T20:30:00Z", "same", title, year), previousSourceId: transition ? prior : undefined,
+      }]);
+      expect(mocks.updated).toHaveBeenCalledWith(expect.objectContaining({ filmId: expected }));
+    }
+  );
 
   it("rechecks an undated link against the venue credits", async () => {
     mocks.lookup.mockReturnValue({ id: "wrong", year: null, tmdbId: 951045 });
