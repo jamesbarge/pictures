@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { getActiveCinemaIds } from "@/config/cinema-registry";
-import { db, isDatabaseAvailable } from "@/db";
+import { db, isDatabaseAvailable, withDbTimeout } from "@/db";
 import { runScrapeAll } from "@/lib/jobs/scrape-all";
 import { getScrapedCinemaIds } from "@/scrapers/registry";
 import { classifyLcutTargets, runLcutGapfill } from "../../scripts/lcut-gapfill";
@@ -40,10 +40,11 @@ export function assessCoverage(expected: string[], observations: Observation[]) 
 async function readObservations(since: Date) {
   // Keep a later recovery after a failed attempt. Count actual upcoming writes
   // separately from raw yields, including after a partial chain scrape.
-  const rows = await db.execute<Observation>(sql`
+  // Listings may have started between publication and the watchdog.
+  const rows = await withDbTimeout(db.execute<Observation>(sql`
     select c.id, r.status, r.screening_count as found,
-      exists(select 1 from screenings s where s.cinema_id=c.id and s.datetime >= now()) as upcoming,
-      exists(select 1 from screenings s where s.cinema_id=c.id and s.datetime >= now()
+      exists(select 1 from screenings s where s.cinema_id=c.id and s.datetime >= r.started_at) as upcoming,
+      exists(select 1 from screenings s where s.cinema_id=c.id and s.datetime >= r.started_at
              and s.scraped_at >= r.started_at) as refreshed
     from cinemas c
     left join lateral (
@@ -53,7 +54,7 @@ async function readObservations(since: Date) {
       order by started_at desc, completed_at desc limit 1
     ) r on true
     where c.is_active
-  `);
+  `), 15_000, "programme publication check");
   return [...rows];
 }
 

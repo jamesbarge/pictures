@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { db } from "@/db";
+import { db, withDbTimeout } from "@/db";
 import { runScrapeAll } from "@/lib/jobs/scrape-all";
 import { runLcutGapfill } from "../../scripts/lcut-gapfill";
 import { assessCoverage, latestSlot, refreshProgramme } from "./refresh-programme";
 
-vi.mock("@/db", () => ({ db: { execute: vi.fn() }, isDatabaseAvailable: true }));
+vi.mock("@/db", () => ({ db: { execute: vi.fn() }, isDatabaseAvailable: true, withDbTimeout: vi.fn((p) => p) }));
 vi.mock("@/lib/jobs/scrape-all", () => ({ runScrapeAll: vi.fn() }));
 vi.mock("@/config/cinema-registry", () => ({ getActiveCinemaIds: () => ["rio", "deptford"] }));
 vi.mock("@/scrapers/registry", () => ({ getScrapedCinemaIds: () => new Set(["rio"]) }));
@@ -57,6 +57,13 @@ describe("programme publication", () => {
     expect(await refreshProgramme()).toBe(true);
     expect(runScrapeAll).not.toHaveBeenCalled();
     expect(runLcutGapfill).not.toHaveBeenCalled();
+  });
+
+  it("bounds the preflight query and stops before collection when it times out", async () => {
+    vi.mocked(withDbTimeout).mockRejectedValueOnce(new Error("timeout"));
+    await expect(refreshProgramme(true)).rejects.toThrow("timeout");
+    expect(withDbTimeout).toHaveBeenCalledWith(expect.anything(), 15_000, "programme publication check");
+    expect(runScrapeAll).not.toHaveBeenCalled();
   });
 
   it("limits writes to collection and active feed-only venues", async () => {

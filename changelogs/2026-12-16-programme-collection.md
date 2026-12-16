@@ -9,6 +9,8 @@ Collect twice daily outside HTTP requests. Check each active direct venue agains
 
 Collection skips the ratings wave and limits L-CUT inserts to active feed-only cinemas. Paid fetch credentials and bulk repairs stay out of this job.
 
+Measure upcoming screenings at the start of the attempt, so a show starting before the watchdog runs still counts. Bound each observation query to 15 seconds.
+
 ## Impact
 
 Fail the check when a branch goes missing, fails, loses writes or reports zero over an existing programme.
