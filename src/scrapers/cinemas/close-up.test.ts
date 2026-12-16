@@ -328,3 +328,34 @@ describe("Close-Up challenge fast-fail is unchanged by sweep planning", () => {
     expect(requested).toEqual([BASE]);
   });
 });
+
+it("scopes reviewed credits to both the programme URL and film, on HTML and JSON", async () => {
+  const { internals } = scraperWith(liveSite());
+  const url = "/film_programmes/2026/histoires-du-cinema/the-gospel-according-to-matthew";
+  const title = "The Gospel According to Matthew";
+  const json = showsScript([{ id: "1", title, show_time: "2026-10-19 16:30:00" }])
+    .replace("/film_programmes/2026/x/", url);
+  const html = `<h2>Wednesday 21 October 2026</h2>
+    <a href="${url}"><span>04:00 pm : ${title}</span></a>
+    <a href="/film_programmes/other"><span>06:00 pm : ${title}</span></a>
+    <a href="${url}"><span>08:00 pm : Another title</span></a>`;
+  const rows = await internals.parsePages([json, html]);
+  expect(rows).toHaveLength(4);
+  expect(rows[0].bookingUrl).toContain("ticketsource");
+  expect(rows[0].calendarUrl).toBe(BASE + url);
+  expect(rows[0].previousSourceId).toBe("close-up-search-2026-10-19T15:30:00.000Z-the-gospel-according-to-matthew");
+  for (const row of rows.slice(0, 2)) {
+    expect(row).toMatchObject({ year: 1964, director: "Pier Paolo Pasolini", runtime: 138 });
+  }
+  expect(rows.slice(2).every(row => !row.year && !row.director)).toBe(true);
+});
+
+it("does not infer a ticket handoff from a shared programme link on one day", async () => {
+  const { internals } = scraperWith(liveSite());
+  const rows = await internals.parsePages([showsScript([
+    { id: "11", title: "Stalker", show_time: "2026-10-19 16:30:00" },
+    { id: "12", title: "Stalker", show_time: "2026-10-19 20:00:00" },
+  ])]);
+  expect(rows).toHaveLength(2);
+  expect(rows.every(row => !row.calendarUrl)).toBe(true);
+});

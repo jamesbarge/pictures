@@ -1,3 +1,9 @@
+## 2026-12-16: Use venue release credits to separate same-title films
+**PR**: #889 | **Files**: `data/enrichment/programme-credits.json`, `src/scrapers/SCRAPING_PLAYBOOK.md`, `src/scrapers/cinemas/close-up.test.ts`, `src/scrapers/cinemas/close-up.ts`, `src/scrapers/cinemas/prince-charles-capture-replay.test.ts`, `src/scrapers/cinemas/prince-charles.ts`, `src/scrapers/pipeline-namesake-years.test.ts`, `src/scrapers/pipeline.ts`, `src/scrapers/types.ts`, `src/scrapers/utils/film-matching.ts`, `src/scrapers/utils/screening-classification.test.ts`, `src/scrapers/utils/screening-classification.ts`, `src/scrapers/utils/url.ts`
+- Extract the Prince Charles release year, runtime and director from separate Jacro fields. Carry reviewed Close-Up credits only for the matching programme page and title.
+- Correct the identity on the next successful observation without a global title merge.
+
+---
 ## 2026-12-16: Restrict three backend tables to server access
 **PR**: #887 | **Files**: `src/db/migrations/0016_secure_backend_tables.sql`, `src/db/schema/daily-picks.ts`, `src/db/schema/data-issues.ts`, `src/db/schema/enrichment-corrections.ts`
 - Enabled row-level security on `daily_picks`, `data_issues` and `enrichment_corrections` in PostgreSQL and Drizzle.

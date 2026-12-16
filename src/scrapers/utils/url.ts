@@ -31,3 +31,19 @@ export function slugify(title: string): string {
     .replace(/\s+/g, "-")
     .substring(0, 50);
 }
+
+/** A canonical Close-Up programme page. Never normalise the actual ticket destination. */
+export function closeUpProgrammeUrl(value?: string): string | undefined {
+  if (!value) return;
+  const origin = "https://www.closeupfilmcentre.com";
+  try {
+    const page = new URL(value, origin);
+    if (!["http:", "https:"].includes(page.protocol) ||
+        !["closeupfilmcentre.com", "www.closeupfilmcentre.com"].includes(page.hostname) ||
+        !page.pathname.startsWith("/film_programmes/")) return;
+    const path = page.pathname.replace(/\/+$/, "");
+    return path === "/film_programmes" ? undefined : origin + path;
+  } catch {
+    return undefined;
+  }
+}
