@@ -1,22 +1,34 @@
 <script lang="ts">
-	import { browser } from '$app/environment';
+	import { onMount } from 'svelte';
 
 	let { rating, filmId }: { rating: number; filmId: string } = $props();
 
 	const LETTERBOXD_GREEN = '#00E054';
 	const LETTERBOXD_ORANGE = '#FF8000';
 
-	const storageKey = `letterboxd-revealed-${filmId}`;
+	const storageKey = $derived(`letterboxd-revealed-${filmId}`);
 
-	let isRevealed = $state(
-		browser ? sessionStorage.getItem(storageKey) === 'true' : false
-	);
+	// A client-side navigation can reuse this component for a different film.
+	let mounted = $state(false);
+	onMount(() => { mounted = true; });
+
+	let isRevealed = $derived.by(() => {
+		const key = storageKey;
+		if (!mounted) return false;
+		try {
+			return sessionStorage.getItem(key) === 'true';
+		} catch {
+			return false;
+		}
+	});
 
 	function reveal() {
 		if (isRevealed) return;
 		isRevealed = true;
-		if (browser) {
+		try {
 			sessionStorage.setItem(storageKey, 'true');
+		} catch {
+			// Storage is optional. The current reveal still works.
 		}
 	}
 

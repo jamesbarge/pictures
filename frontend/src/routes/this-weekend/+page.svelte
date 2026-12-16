@@ -8,7 +8,7 @@
 	let { data } = $props();
 	type LoadedScreening = (typeof data.screenings)[number];
 
-	const clock = hydrationSafeClock(data.renderedAt);
+	const clock = hydrationSafeClock(() => data.renderedAt);
 
 	const dayGroups = $derived.by(() => {
 		// Drop past screenings — ISR caches this page, so filter at render time.
