@@ -166,6 +166,18 @@ describe("Close-Up calendar to ticket handoff", () => {
     expect(await match([ticket, other])).toMatchObject({ duplicate: ticket, promoteSourceId: true });
   });
 
+  it("flags a retimed ticket when the calendar title also changed", async () => {
+    const bookingUrl = "https://www.closeupfilmcentre.com/film_programmes/show";
+    const retitled = { ...search, sourceId: "close-up-search-day-new-title", bookingUrl };
+    await expect(match([ticket, retitled], bookingUrl)).rejects.toThrow("Conflicting Close-Up");
+  });
+
+  it("ignores a different calendar row when the incoming page is shared", async () => {
+    const sibling = { ...search, sourceId: "close-up-search-day-other", bookingUrl: "/film_programmes/show" };
+    // The scraper omits calendarUrl for a programme with multiple incoming shows.
+    expect(await match([ticket, sibling])).toMatchObject({ duplicate: ticket, promoteSourceId: true });
+  });
+
   it("surfaces a collision between an old ticket and a new calendar row for review", async () => {
     await expect(match([search, ticket])).rejects.toThrow("Conflicting Close-Up");
   });

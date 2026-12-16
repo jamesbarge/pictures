@@ -208,14 +208,15 @@ export async function checkForDuplicate(
       sql`(${screeningsTable.datetime} AT TIME ZONE 'Europe/London')::date =
           (${datetime.toISOString()}::timestamptz AT TIME ZONE 'Europe/London')::date`
     ));
-    // A programme link can cover sibling shows. Consult it only when
-    // neither the ticket number nor the exact calendar key matched.
-    const exact = day.filter(row =>
+    // Resolve the calendar and ticket independently. A known ticket can
+    // still collide with a retitled calendar row. The scraper only supplies
+    // a page for a single incoming show, and an exact calendar key wins.
+    const hasCalendarKey = day.some(row => row.sourceId === previousSourceId);
+    const matches = day.filter(row =>
       row.sourceId === previousSourceId ||
-      (ticket && row.sourceId?.startsWith(`close-up-${ticket[1]}-`))
-    );
-    const matches = exact.length || !page ? exact : day.filter(row =>
-      row.sourceId?.startsWith("close-up-search-") && closeUpProgrammeUrl(row.bookingUrl) === page
+      (ticket && row.sourceId?.startsWith(`close-up-${ticket[1]}-`)) ||
+      (!hasCalendarKey && page && row.sourceId?.startsWith("close-up-search-") &&
+        closeUpProgrammeUrl(row.bookingUrl) === page)
     );
     if (matches.length > 1) {
       // There is no safe automatic deletion. Record a failed write for review.
