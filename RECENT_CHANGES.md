@@ -1,5 +1,5 @@
 ## 2026-12-16: Show the full title and cinema in mobile Text view
-**PR**: pending | **Files**: `frontend/src/lib/components/calendar/FigmaTextDay.svelte`, `frontend/tests/mobile.spec.ts`
+**PR**: #886 | **Files**: `frontend/src/lib/components/calendar/FigmaTextDay.svelte`, `frontend/tests/mobile.spec.ts`
 - Below 640 px, the start time sits beside the first title line. The cinema sits under the title, even when the title wraps.
 - All 12 sample listings fit without clipping at 360, 390 and 430 px in Chromium and WebKit.
 

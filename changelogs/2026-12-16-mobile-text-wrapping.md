@@ -1,6 +1,6 @@
 # Show the full title and cinema in mobile Text view
 
-**PR**: pending
+**PR**: #886
 **Date**: 2026-12-16
 
 ## Changes
