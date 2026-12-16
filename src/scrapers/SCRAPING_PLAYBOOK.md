@@ -2,6 +2,12 @@
 
 Operational guide for scraper changes and incident response.
 
+## Repertory credits
+
+Prince Charles `/whats-on/` uses `.running-time span` for standalone year and minutes and `.film-info span` for director credits. Ignore dates and durations in marketing copy. Close-Up has no release fields on its calendar. Use `data/enrichment/programme-credits.json` for verified credits keyed to both the official programme URL and title. The JSON `film_url` and day listing link identify the same page, even when TicketSource handles booking. Only the observed screening is reassigned.
+
+When a venue supplies a past release year, an undated TMDB link or a namesake more than a year away requires a new match. Missing candidates keep the venue evidence without inferred art. Timeouts count as failed writes. Check the next observation for any unresolved screening.
+
 ## When To Update This File
 Update this playbook whenever you:
 - Change selectors or extraction logic in a scraper

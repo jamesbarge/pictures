@@ -5,6 +5,9 @@ const mocks = vi.hoisted(() => ({
   inserted: vi.fn(),
   lookup: vi.fn(),
   tmdb: vi.fn(),
+  poster: vi.fn(),
+  fuzzy: vi.fn(),
+  unmatched: vi.fn(async () => "unmatched"),
 }));
 
 vi.mock("@/db", () => ({
@@ -44,7 +47,9 @@ vi.mock("./utils/film-matching", async (importOriginal) => ({
   lookupFilmInCache: mocks.lookup,
   logCacheStats: () => {},
   matchAndCreateFromTMDB: mocks.tmdb,
-  tryUpdatePoster: async () => {},
+  createFilmWithoutTMDB: mocks.unmatched,
+  tryUpdatePoster: mocks.poster,
+  findFilmBySimilarity: mocks.fuzzy,
 }));
 
 import { processScreenings } from "./pipeline";
@@ -63,6 +68,9 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   mocks.inserted.mockClear();
+  mocks.unmatched.mockClear();
+  mocks.fuzzy.mockClear();
+  mocks.poster.mockClear();
   mocks.lookup.mockReset().mockReturnValue({ id: "cached", year: 2025, posterUrl: "p.jpg" });
   mocks.tmdb.mockReset().mockResolvedValue(null);
 });
@@ -85,13 +93,54 @@ describe("release years reach the film cache", () => {
     expect(mocks.tmdb).not.toHaveBeenCalled();
   });
 
-  it("keeps the cached film when TMDB finds nothing the year vouches for", async () => {
+  it("keeps a dated listing without borrowing the conflicting film or its artwork", async () => {
     await processScreenings("riverside-studios", [at("2026-10-30T20:30:00Z", "hammer", "Dracula", 1958)]);
 
     expect(mocks.tmdb).toHaveBeenCalledTimes(1);
     expect(mocks.tmdb.mock.calls[0][2]).toBe(1958);
     expect(mocks.tmdb.mock.calls[0][8]).toBe(true);
-    expect(mocks.inserted).toHaveBeenCalledWith(expect.objectContaining({ filmId: "cached" }));
+    expect(mocks.unmatched).toHaveBeenCalledWith(expect.anything(), "Dracula", 1958, undefined, undefined, true);
+    expect(mocks.inserted).toHaveBeenCalledWith(expect.objectContaining({ filmId: "unmatched" }));
+  });
+
+  it("checks the release year on a cold cache without accepting a fuzzy namesake", async () => {
+    mocks.lookup.mockReturnValue(null);
+    await processScreenings("prince-charles", [at("2026-10-30T20:30:00Z", "tenet", "Tenet", 2020)]);
+    expect(mocks.fuzzy).not.toHaveBeenCalled();
+    expect(mocks.tmdb.mock.calls[0][8]).toBe(true);
+    expect(mocks.unmatched).toHaveBeenCalledWith(expect.anything(), "Tenet", 2020, undefined, undefined, true);
+  });
+
+  it("does not fill an unresolved namesake with an inferred poster on replay", async () => {
+    mocks.lookup.mockReturnValue({ id: "hammer", year: 1958, tmdbId: null });
+    await processScreenings("riverside-studios", [at("2026-10-30T20:30:00Z", "hammer", "Dracula", 1958)]);
+    expect(mocks.poster).not.toHaveBeenCalled();
+  });
+
+  it("retains the artwork guard when the release credit disappears", async () => {
+    mocks.lookup.mockReturnValue({ id: "hammer", year: 1958, tmdbId: null });
+    await processScreenings("riverside-studios", [at("2026-10-30T20:30:00Z", "hammer", "Dracula")]);
+    expect(mocks.poster).not.toHaveBeenCalled();
+  });
+
+  it("accepts only the venue poster for a dated, unresolved film", async () => {
+    mocks.lookup.mockReturnValue({ id: "hammer", year: 1958, tmdbId: null });
+    await processScreenings("riverside-studios", [{
+      ...at("2026-10-30T20:30:00Z", "hammer", "Dracula", 1958),
+      posterUrl: "https://example.com/hammer.jpg",
+    }]);
+    expect(mocks.poster.mock.calls[0].slice(5)).toEqual(["https://example.com/hammer.jpg", true]);
+  });
+
+  it("rechecks an undated link against the venue credits", async () => {
+    mocks.lookup.mockReturnValue({ id: "wrong", year: null, tmdbId: 951045 });
+    mocks.tmdb.mockResolvedValue("pasolini");
+    await processScreenings("close-up-cinema", [{
+      ...at("2026-10-30T20:30:00Z", "p", "The Gospel According to Matthew", 1964),
+      director: "Pier Paolo Pasolini", runtime: 138,
+    }]);
+    expect(mocks.tmdb.mock.calls[0].slice(2, 6)).toEqual([1964, "Pier Paolo Pasolini", undefined, 138]);
+    expect(mocks.inserted).toHaveBeenCalledWith(expect.objectContaining({ filmId: "pasolini" }));
   });
 
   it("uses TMDB's film when it agrees with the year", async () => {
@@ -101,12 +150,12 @@ describe("release years reach the film cache", () => {
     expect(mocks.inserted).toHaveBeenCalledWith(expect.objectContaining({ filmId: "hammer-1958" }));
   });
 
-  it("falls back to the cached film when TMDB hangs past its 8s ceiling", async () => {
+  it("reports a lost write rather than attaching a namesake on timeout", async () => {
     mocks.tmdb.mockReturnValue(new Promise(() => {}));
     const run = processScreenings("riverside-studios", [at("2026-10-30T20:30:00Z", "hammer", "Dracula", 1958)]);
     await vi.advanceTimersByTimeAsync(8_001);
-    await run;
-
-    expect(mocks.inserted).toHaveBeenCalledWith(expect.objectContaining({ filmId: "cached" }));
+    expect((await run).failed).toBe(1);
+    expect(mocks.inserted).not.toHaveBeenCalled();
+    expect(mocks.unmatched).not.toHaveBeenCalled();
   });
 });

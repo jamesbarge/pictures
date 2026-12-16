@@ -827,47 +827,42 @@ async function getOrCreateFilm(
   const existing = lookupFilmInCache(filmCache, normalized, cacheYear);
 
   if (existing && yearConflicts(existing, cacheYear)) {
-    // Every cached film of this title disagrees with the scraper's release year
-    // (Riverside's Hammer "Dracula" 1958 vs the cached 2025 film). Ask TMDB with
-    // the year, and keep the cached film unless TMDB finds one that year vouches
-    // for, so the worst case is the old match. Its own 8s ceiling keeps a slow
-    // TMDB inside the caller's 20s, so a timeout also falls back.
-    try {
-      const tmdbFilmId = await withDbTimeout(
-        matchAndCreateFromTMDB(
-          filmCache,
-          matchingTitle,
-          cacheYear,
-          scraperDirector,
-          scraperPosterUrl,
-          scraperRuntime,
-          venueLanguages,
-          allowCurrentRelease,
-          true
-        ),
-        8_000,
-        `getOrCreateFilm: year-conflict TMDB "${title}"`
-      );
-      if (tmdbFilmId) {
-        return tmdbFilmId;
-      }
-    } catch (error) {
-      console.warn(`[Pipeline] TMDB lookup failed for "${title}":`, error);
-    }
+    // A known conflict is never a fallback. Keep an unmatched, dated listing
+    // when there is no candidate. On timeout the lookup may still be writing,
+    // so let the normal failure accounting flag it for retry instead of racing
+    // that write or assigning the old namesake.
+    const matched = await withDbTimeout(
+      matchAndCreateFromTMDB(
+        filmCache, matchingTitle, cacheYear, scraperDirector, scraperPosterUrl,
+        scraperRuntime, venueLanguages, allowCurrentRelease, true
+      ),
+      8_000,
+      `getOrCreateFilm: year-conflict TMDB "${title}"`
+    );
+    if (matched) return matched;
+    return createFilmWithoutTMDB(
+      filmCache, matchingTitle, cacheYear, scraperDirector, scraperPosterUrl, true
+    );
   }
 
   if (existing) {
-    // If existing film lacks a poster, try to find one
-    if (!existing.posterUrl) {
-      await tryUpdatePoster(existing.id, title, existing.year, existing.imdbId, existing.tmdbId, scraperPosterUrl);
+    // Use the cached year too. A later scrape may omit the release credit.
+    const datedStub = !existing.tmdbId && !existing.imdbId &&
+      (releaseYearHint(existing.year ?? undefined) ?? releaseYearHint(cacheYear)) !== undefined;
+    if (!existing.posterUrl && (!datedStub || (scraperPosterUrl && cacheYear === existing.year))) {
+      await tryUpdatePoster(
+        existing.id, title, existing.year, existing.imdbId, existing.tmdbId, scraperPosterUrl, datedStub
+      );
     }
     return existing.id;
   }
 
-  // If no exact match, try trigram similarity search
-  const similarityMatch = await findFilmBySimilarity(matchingTitle, scraperYear);
-  if (similarityMatch) {
-    return similarityMatch;
+  // The fuzzy lookup allows missing years and a five-year window, which
+  // would bypass the stronger identity check on a cold cache.
+  const requireYear = releaseYearHint(cacheYear) !== undefined;
+  if (!requireYear) {
+    const similarityMatch = await findFilmBySimilarity(matchingTitle, scraperYear);
+    if (similarityMatch) return similarityMatch;
   }
 
   // Try to match with TMDB
@@ -880,7 +875,8 @@ async function getOrCreateFilm(
       scraperPosterUrl,
       scraperRuntime,
       venueLanguages,
-      allowCurrentRelease
+      allowCurrentRelease,
+      requireYear
     );
     if (tmdbFilmId) {
       return tmdbFilmId;
@@ -890,7 +886,7 @@ async function getOrCreateFilm(
   }
 
   // Fallback: Create film without TMDB data
-  return createFilmWithoutTMDB(filmCache, matchingTitle, scraperYear, scraperDirector, scraperPosterUrl);
+  return createFilmWithoutTMDB(filmCache, matchingTitle, scraperYear, scraperDirector, scraperPosterUrl, requireYear);
 }
 
 /**
@@ -915,7 +911,8 @@ async function insertScreening(
     cinemaId,
     screening.datetime,
     normalizeTitle,
-    screening.sourceId
+    screening.sourceId,
+    screening.previousSourceId
   );
 
   if (shouldSkip) {
@@ -941,6 +938,9 @@ async function insertScreening(
         .update(screeningsTable)
         .set({
           filmId,
+          ...(screening.previousSourceId && duplicate.sourceId === screening.previousSourceId
+            ? { sourceId: screening.sourceId }
+            : {}),
           // Always update datetime — a re-scrape may correct a BST-shift bug
           // (Layer 0 of checkForDuplicate now matches on cinemaId+sourceId only,
           // so we can land here with a different `duplicate.datetime`). Setting

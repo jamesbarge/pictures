@@ -17,6 +17,8 @@ export interface RawScreening {
   eventType?: string;
   eventDescription?: string;
   sourceId?: string;
+  /** Earlier calendar key for this performance at this exact venue and instant. */
+  previousSourceId?: string;
   /** Poster URL extracted from cinema website (fallback source) */
   posterUrl?: string;
   /** Year of the film (if available from source) */

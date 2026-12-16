@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { classifyScreening } from "./screening-classification";
+import { checkForDuplicate, classifyScreening } from "./screening-classification";
 
 describe("classifyScreening: scraper-supplied event type", () => {
   it("marks a scraper's relaxed event type as a relaxed screening", async () => {
@@ -126,4 +126,17 @@ describe("classifyScreening: accessibility in the title", () => {
     expect(metadata.format).toBe("imax");
     expect(metadata.hasSubtitles).toBe(true);
   });
+});
+
+const query = vi.hoisted(() => vi.fn());
+vi.mock("@/db", () => ({
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: query }) }) }) },
+}));
+
+it("reuses the existing calendar screening when a ticket ID and corrected film arrive together", async () => {
+  const old = { id: "screening", filmId: "old-film", sourceId: "close-up-search-day-title" };
+  query.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([old]);
+  const match = await checkForDuplicate("new-film", "close-up-cinema", new Date("2026-12-19T16:30Z"),
+    s => s, "close-up-60244-2026-12-19T16:30:00.000Z", old.sourceId);
+  expect(match).toEqual({ duplicate: old, shouldSkip: false });
 });

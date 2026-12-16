@@ -36,6 +36,7 @@
  * SCRAPING_PLAYBOOK.md.
  */
 
+import programmeCredits from "../../../data/enrichment/programme-credits.json";
 import * as cheerio from "cheerio";
 import { BaseScraper } from "../base";
 import type { RawScreening, ScraperConfig } from "../types";
@@ -55,6 +56,20 @@ function to24Hour(hour: number, ampm: string): number {
   if (ampm.toLowerCase() === "pm" && hour !== 12) return hour + 12;
   if (ampm.toLowerCase() === "am" && hour === 12) return 0;
   return hour;
+}
+
+// The calendar has no release years. A reviewed programme page can supply
+// them, even as the same performance moves from day HTML to TicketSource JSON.
+// Never key this by title alone or by the changing ticket destination.
+function creditsFor(url: string | undefined, title: string) {
+  if (!url) return;
+  const page = normalizeUrl(url, "https://www.closeupfilmcentre.com");
+  const match = programmeCredits.find(row => row.url === page && row.title === title);
+  if (match) return { director: match.director, year: match.year, runtime: match.runtime };
+}
+
+function searchSourceId(datetime: Date, title: string) {
+  return `close-up-search-${datetime.toISOString()}-${title.replace(/\s+/g, "-").toLowerCase()}`;
 }
 
 interface CloseUpShow {
@@ -660,6 +675,8 @@ export class CloseUpCinemaScraper extends BaseScraper {
         seenKeys.add(key);
         screenings.push({
           filmTitle: title,
+          ...creditsFor(show.film_url, title),
+          previousSourceId: searchSourceId(datetime, title),
           datetime,
           bookingUrl,
           sourceId,
@@ -746,10 +763,11 @@ export class CloseUpCinemaScraper extends BaseScraper {
         if (seenKeys.has(dedupeKey)) return;
 
         seenKeys.add(dedupeKey);
-        const sourceId = `close-up-search-${datetime.toISOString()}-${title.replace(/\s+/g, "-").toLowerCase()}`;
+        const sourceId = searchSourceId(datetime, title);
 
         screenings.push({
           filmTitle: title,
+          ...creditsFor(bookingUrl, title),
           datetime,
           bookingUrl,
           sourceId,

@@ -165,7 +165,8 @@ export async function checkForDuplicate(
   cinemaId: string,
   datetime: Date,
   normalizeTitle: (title: string) => string,
-  sourceId?: string
+  sourceId?: string,
+  previousSourceId?: string
 ): Promise<DuplicateCheckResult> {
   // Layer 0: same (cinemaId, sourceId) regardless of filmId or datetime.
   //
@@ -207,6 +208,18 @@ export async function checkForDuplicate(
 
   if (duplicate) {
     return { duplicate, shouldSkip: false };
+  }
+
+  // Close-Up announces a screening under a dated calendar key before
+  // assigning its ticket ID. A corrected film match must update that same
+  // showing even when TMDB spells its name differently.
+  if (sourceId && previousSourceId && previousSourceId !== sourceId) {
+    const [earlier] = await db.select().from(screeningsTable).where(and(
+      eq(screeningsTable.cinemaId, cinemaId),
+      eq(screeningsTable.datetime, datetime),
+      eq(screeningsTable.sourceId, previousSourceId)
+    )).limit(1);
+    if (earlier) return { duplicate: earlier, shouldSkip: false };
   }
 
   // Layer 1.5: Same filmId + cinemaId within ±2 minutes (catches sub-minute timestamp drift)
