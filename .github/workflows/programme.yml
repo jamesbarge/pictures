@@ -1,0 +1,48 @@
+name: Programme collection
+
+on:
+  schedule:
+    - cron: '27 5,17 * * *'
+    - cron: '43 8,20 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        default: check
+        options: [check, refresh]
+        description: Check recent publication or collect and write listings
+
+permissions:
+  contents: read
+
+jobs:
+  programme:
+    if: github.ref == 'refs/heads/main' && github.repository == 'jamesbarge/pictures'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: pictures-programme-${{ github.event.schedule == '27 5,17 * * *' && 'refresh' || inputs.mode || 'check' }}
+      cancel-in-progress: false
+    env:
+      MODE: ${{ github.event.schedule == '27 5,17 * * *' && 'refresh' || inputs.mode || 'check' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - if: env.MODE == 'refresh'
+        run: node_modules/.bin/playwright install --with-deps chromium
+      - name: Check or refresh the programme
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TMDB_API_KEY: ${{ env.MODE == 'refresh' && secrets.TMDB_API_KEY || '' }}
+          # SHA-256 of the public Supabase project ref, independent of database credentials.
+          EXPECTED_PROJECT_SHA256: f4cb3ea260cb1119affdf8ac9f4be5c481830cbca64f730eb66dde605ec61781
+          DB_POOL_MAX: '12'
+          SCRAPE_CONCURRENCY: '5'
+        # This is a public repository. Only the curated job summary is public.
+        run: node_modules/.bin/tsx -r tsconfig-paths/register src/scripts/refresh-programme.ts "--$MODE" >/dev/null 2>&1

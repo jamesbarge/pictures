@@ -1,3 +1,9 @@
+## 2026-12-16: Schedule listing collection and verify publication
+**PR**: #888 | **Files**: `.github/workflows/programme.yml`, `src/lib/jobs/scrape-all.ts`, `src/scrapers/SCRAPING_PLAYBOOK.md`, `src/scripts/refresh-programme.test.ts`, `src/scripts/refresh-programme.ts`
+- Collect twice daily outside HTTP requests. Check each active direct venue against actual upcoming writes in a separate read-only run.
+- Fail the check when a branch goes missing, fails, loses writes or reports zero over an existing programme.
+
+---
 ## 2026-12-16: Restrict three backend tables to server access
 **PR**: #887 | **Files**: `src/db/migrations/0016_secure_backend_tables.sql`, `src/db/schema/daily-picks.ts`, `src/db/schema/data-issues.ts`, `src/db/schema/enrichment-corrections.ts`
 - Enabled row-level security on `daily_picks`, `data_issues` and `enrichment_corrections` in PostgreSQL and Drizzle.

@@ -860,6 +860,8 @@ export interface ScrapeAllResult {
 }
 
 export interface ScrapeAllOptions {
+  /** Leave ratings to supervised runs when refreshing the programme. */
+  skipEnrichment?: boolean;
   /** Normalized taskIds (no `scraper-` prefix) to skip — used by --resume to
    * avoid re-running scrapers that already succeeded in a crashed run. */
   skipTaskIds?: string[];
@@ -967,7 +969,7 @@ export async function runScrapeAll(options: ScrapeAllOptions = {}): Promise<Scra
   if (breaker.isTripped()) {
     console.log("[scrape-all] Enrichment: skipped (circuit breaker tripped)");
     waveSummaries.push({ label: "Enrichment", succeeded: 0, failed: 1, total: 1 });
-  } else {
+  } else if (!options.skipEnrichment) {
     waveSummaries.push(await runEnrichmentWave());
   }
 
