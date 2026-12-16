@@ -15,6 +15,7 @@ import {
 } from "@/lib/event-classifier";
 import type { EventType, ScreeningFormat } from "@/types/screening";
 import type { RawScreening } from "../types";
+import { closeUpProgrammeUrl } from "./url";
 import { listingEventNote, programmeStrandNote } from "./film-title-cleaner";
 
 // ============================================================================
@@ -144,7 +145,7 @@ interface DuplicateCheckResult {
   duplicate: typeof screeningsTable.$inferSelect | null;
   /** Whether this screening should be skipped (same time, different filmId but same normalized title). */
   shouldSkip: boolean;
-  ticketRescheduled?: boolean;
+  promoteSourceId?: boolean;
 }
 
 /**
@@ -195,6 +196,33 @@ export async function checkForDuplicate(
     }
   }
 
+  // Close-Up embeds the time in its ticket ID and previously announced
+  // shows under calendar keys. Check both before the film/time composite:
+  // accepting either in isolation can hide a collision with the other.
+  if (cinemaId === "close-up-cinema" && sourceId && previousSourceId) {
+    const ticket = /^close-up-([0-9]+)-/.exec(sourceId);
+    const page = closeUpProgrammeUrl(calendarUrl);
+    const day = await db.select().from(screeningsTable).where(and(
+      eq(screeningsTable.cinemaId, cinemaId),
+      like(screeningsTable.sourceId, "close-up-%"),
+      sql`(${screeningsTable.datetime} AT TIME ZONE 'Europe/London')::date =
+          (${datetime.toISOString()}::timestamptz AT TIME ZONE 'Europe/London')::date`
+    ));
+    const matches = day.filter(row => {
+      if (ticket && row.sourceId?.startsWith(`close-up-${ticket[1]}-`)) return true;
+      if (!row.sourceId?.startsWith("close-up-search-")) return false;
+      return row.sourceId === previousSourceId ||
+        (page && closeUpProgrammeUrl(row.bookingUrl) === page);
+    });
+    if (matches.length > 1) {
+      // There is no safe automatic deletion. Record a failed write for review.
+      throw new Error(`Conflicting Close-Up calendar and ticket rows for ${sourceId}`);
+    }
+    if (matches.length === 1) {
+      return { duplicate: matches[0], shouldSkip: false, promoteSourceId: true };
+    }
+  }
+
   // Check for existing screening using exact composite key
   const [duplicate] = await db
     .select()
@@ -210,44 +238,6 @@ export async function checkForDuplicate(
 
   if (duplicate) {
     return { duplicate, shouldSkip: false };
-  }
-
-  // Close-Up announces a screening under a dated calendar key before
-  // assigning its ticket ID. A corrected film match must update that same
-  // showing even when TMDB spells its name differently.
-  if (sourceId && previousSourceId && previousSourceId !== sourceId) {
-    const [earlier] = await db.select().from(screeningsTable).where(and(
-      eq(screeningsTable.cinemaId, cinemaId),
-      eq(screeningsTable.datetime, datetime),
-      eq(screeningsTable.sourceId, previousSourceId)
-    )).limit(1);
-    if (earlier) return { duplicate: earlier, shouldSkip: false };
-
-    const sameDay = sql`(${screeningsTable.datetime} AT TIME ZONE 'Europe/London')::date =
-            (${datetime.toISOString()}::timestamptz AT TIME ZONE 'Europe/London')::date`;
-    const ticket = /^close-up-([0-9]+)-/.exec(sourceId);
-    if (ticket && cinemaId === "close-up-cinema") {
-      const previous = await db.select().from(screeningsTable).where(and(
-        eq(screeningsTable.cinemaId, cinemaId),
-        like(screeningsTable.sourceId, `close-up-${ticket[1]}-%`),
-        sameDay
-      )).limit(2);
-      if (previous.length === 1) {
-        return { duplicate: previous[0], shouldSkip: false, ticketRescheduled: true };
-      }
-    }
-
-    // A reschedule or a title edit changes the calendar key. Only promote
-    // an unambiguous search listing for the very same programme and day.
-    if (calendarUrl && cinemaId === "close-up-cinema") {
-      const rows = await db.select().from(screeningsTable).where(and(
-        eq(screeningsTable.cinemaId, cinemaId),
-        like(screeningsTable.sourceId, "close-up-search-%"),
-        eq(screeningsTable.bookingUrl, calendarUrl),
-        sameDay
-      )).limit(2);
-      if (rows.length === 1) return { duplicate: rows[0], shouldSkip: false };
-    }
   }
 
   // Layer 1.5: Same filmId + cinemaId within ±2 minutes (catches sub-minute timestamp drift)

@@ -41,7 +41,7 @@ import * as cheerio from "cheerio";
 import { BaseScraper } from "../base";
 import type { RawScreening, ScraperConfig } from "../types";
 import { SCRAPER_CHALLENGE_MARKER } from "../types";
-import { normalizeUrl } from "../utils/url";
+import { closeUpProgrammeUrl, normalizeUrl } from "../utils/url";
 import { londonParts, parseScreeningDate, ukLocalToUTC } from "../utils/date-parser";
 import { FestivalDetector } from "../festivals/festival-detector";
 
@@ -63,7 +63,7 @@ function to24Hour(hour: number, ampm: string): number {
 // Never key this by title alone or by the changing ticket destination.
 function creditsFor(url: string | undefined, title: string) {
   if (!url) return;
-  const page = normalizeUrl(url, "https://www.closeupfilmcentre.com");
+  const page = closeUpProgrammeUrl(url);
   const match = programmeCredits.find(row => row.url === page && row.title === title);
   if (match) return { director: match.director, year: match.year, runtime: match.runtime };
 }
@@ -632,8 +632,8 @@ export class CloseUpCinemaScraper extends BaseScraper {
     // on this London day across the whole incoming calendar.
     const perDay = new Map<string, RawScreening[]>();
     for (const row of screenings) {
-      const page = row.calendarUrl ?? row.bookingUrl;
-      if (!page.startsWith(`${this.config.baseUrl}/film_programmes/`)) {
+      const page = closeUpProgrammeUrl(row.calendarUrl ?? row.bookingUrl);
+      if (!page) {
         delete row.calendarUrl;
         continue;
       }
@@ -696,7 +696,7 @@ export class CloseUpCinemaScraper extends BaseScraper {
           filmTitle: title,
           ...creditsFor(show.film_url, title),
           previousSourceId: searchSourceId(datetime, title),
-          calendarUrl: show.film_url ? normalizeUrl(show.film_url, this.config.baseUrl) : undefined,
+          calendarUrl: closeUpProgrammeUrl(show.film_url),
           datetime,
           bookingUrl,
           sourceId,

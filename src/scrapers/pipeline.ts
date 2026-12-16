@@ -628,7 +628,7 @@ export async function processScreenings(
           const defaultFilm = filmCache.byTitle?.get(normalizedTitle);
           const preserveIds = defaultFilm?.id === filmId &&
             !releaseYearHint(releaseYears(firstScreening.filmTitle, firstScreening.year).cacheYear)
-            ? new Set(filmCache.namesakes.get(normalizedTitle)
+            ? new Set(filmCache.namesakes.get(normalizeTitle(defaultFilm.title))
               ?.filter(f => f.id !== filmId && f.year != null && f.year !== defaultFilm.year)
               .map(f => f.id))
             : undefined;
@@ -924,7 +924,7 @@ async function insertScreening(
   // Check for duplicate screenings (exact match + normalized title dedup + source_id).
   // The sourceId match (Layer 0 of checkForDuplicate) lets us update an existing
   // row's filmId when a re-scrape resolves the same source_id to a different film.
-  const { duplicate, shouldSkip, ticketRescheduled } = await checkForDuplicate(
+  const { duplicate, shouldSkip, promoteSourceId } = await checkForDuplicate(
     filmId,
     cinemaId,
     screening.datetime,
@@ -963,11 +963,7 @@ async function insertScreening(
         .update(screeningsTable)
         .set({
           filmId,
-          ...(screening.previousSourceId && duplicate.sourceId &&
-              (duplicate.sourceId.startsWith("close-up-search-") ||
-               ticketRescheduled)
-            ? { sourceId: screening.sourceId }
-            : {}),
+          ...(promoteSourceId ? { sourceId: screening.sourceId } : {}),
           // Always update datetime — a re-scrape may correct a BST-shift bug
           // (Layer 0 of checkForDuplicate now matches on cinemaId+sourceId only,
           // so we can land here with a different `duplicate.datetime`). Setting

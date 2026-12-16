@@ -140,16 +140,17 @@ describe("release years reach the film cache", () => {
 
   it.each([
     [undefined, "hammer", "Dracula", "same"],
+    [undefined, "hammer", "Original Title", "same"],
     [undefined, "hammer", "Dracula (2026 Re-release)", "same"],
     [undefined, "hammer", "Dracula", "close-up-search-day-title"],
     [2025, "jude", "Dracula", "same"],
   ] as const)(
     "keeps a dated namesake on the same source unless a new release year is supplied (%s)",
     async (year, expected, title, prior) => {
-      const jude = { id: "jude", year: 2025, posterUrl: "p.jpg" };
+      const jude = { id: "jude", title: "Dracula", year: 2025, posterUrl: "p.jpg" };
       const hammer = { id: "hammer", year: 1958 };
       mocks.cache.mockResolvedValue({
-        byTitle: new Map([["dracula", jude]]), namesakes: new Map([["dracula", [hammer, jude]]]),
+        byTitle: new Map([["dracula", jude], ["original title", jude]]), namesakes: new Map([["dracula", [hammer, jude]]]),
       });
       mocks.lookup.mockReturnValue(jude);
       mocks.duplicate.mockResolvedValue({

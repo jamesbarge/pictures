@@ -130,32 +130,36 @@ describe("classifyScreening: accessibility in the title", () => {
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock("@/db", () => ({
-  db: { select: () => ({ from: () => ({ where: () => ({ limit: query }) }) }) },
+  db: { select: () => ({ from: () => ({ where: () => {
+    const rows = query();
+    return Object.assign(rows, { limit: () => rows });
+  } }) }) },
 }));
 
-it("reuses the existing calendar screening when a ticket ID and corrected film arrive together", async () => {
-  const old = { id: "screening", filmId: "old-film", sourceId: "close-up-search-day-title" };
-  query.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([old]);
-  const match = await checkForDuplicate("new-film", "close-up-cinema", new Date("2026-12-19T16:30Z"),
-    s => s, "close-up-60244-2026-12-19T16:30:00.000Z", old.sourceId);
-  expect(match).toEqual({ duplicate: old, shouldSkip: false });
-});
+describe("Close-Up calendar to ticket handoff", () => {
+  const search = { id: "calendar", filmId: "old-film", sourceId: "close-up-search-day-title" };
+  const ticket = { id: "ticket", filmId: "film", sourceId: "close-up-60244-2026-12-19T16:00:00.000Z" };
+  const match = (rows: unknown[], page?: string) => {
+    query.mockResolvedValueOnce([]).mockResolvedValueOnce(rows);
+    return checkForDuplicate("film", "close-up-cinema", new Date("2026-12-19T16:30Z"),
+      s => s, "close-up-60244-2026-12-19T16:30:00.000Z", search.sourceId, page);
+  };
 
-it("a rescheduled Close-Up performance needs a unique calendar listing for the programme", async () => {
-  const old = { id: "screening", filmId: "old-film", sourceId: "close-up-search-old-time" };
-  const match = () => checkForDuplicate("new-film", "close-up-cinema", new Date("2026-12-19T16:30Z"),
-    s => s, "close-up-60244-2026-12-19T16:30:00.000Z", "close-up-search-new-time", "https://example.com/show");
-  query.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([old]);
-  expect((await match()).duplicate).toEqual(old);
-  query.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([])
-    .mockResolvedValueOnce([]).mockResolvedValueOnce([old, { ...old, id: "second" }]).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
-  expect((await match()).duplicate).toBeNull();
-});
+  it("promotes a calendar row when a ticket ID and corrected film arrive together", async () => {
+    expect(await match([search])).toMatchObject({ duplicate: search, promoteSourceId: true });
+  });
 
-it("recognises the same ticket number after a start time changes", async () => {
-  const old = { id: "show", filmId: "film", sourceId: "close-up-60244-2026-12-19T16:00:00.000Z" };
-  query.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([old]);
-  const row = await checkForDuplicate("film", "close-up-cinema", new Date("2026-12-19T16:30Z"),
-    s => s, "close-up-60244-2026-12-19T16:30:00.000Z", "close-up-search-day-title");
-  expect(row).toMatchObject({ duplicate: old, ticketRescheduled: true });
+  it("compares the programme page despite a changed time, trailing slash and query string", async () => {
+    const old = { ...search, sourceId: "close-up-search-earlier", bookingUrl: "https://www.closeupfilmcentre.com/film_programmes/show/?x=1" };
+    expect((await match([old], "/film_programmes/show")).duplicate).toEqual(old);
+  });
+
+  it("recognises a retimed ticket while ignoring unrelated rows", async () => {
+    const other = { ...ticket, sourceId: "close-up-602441-2026-12-19T16:00:00.000Z" };
+    expect(await match([ticket, other])).toMatchObject({ duplicate: ticket, promoteSourceId: true });
+  });
+
+  it("surfaces a collision between an old ticket and a new calendar row for review", async () => {
+    await expect(match([search, ticket])).rejects.toThrow("Conflicting Close-Up");
+  });
 });
