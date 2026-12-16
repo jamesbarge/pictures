@@ -8,12 +8,11 @@ export function programmePath(start: Date, end: Date) {
 	return `/api/screenings?startDate=${start.toISOString()}&endDate=${end.toISOString()}`;
 }
 
-export function missingDates(through: string, from: string | null, to: string | null) {
-	if (!from && !to) return null;
+export function missingDates(through: string, from: string, to: string | null) {
 	const next = addDaysToDateString(through, 1);
-	const first = from && from > next ? from : next;
+	const first = from > next ? from : next;
 	// An open-ended filter anchors a rolling fortnight, just like initial load.
-	const last = to ?? addDaysToDateString(from!, 13);
+	const last = to ?? addDaysToDateString(from, 13);
 	return last < first ? null : { first, last };
 }
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseQuery } from '$lib/search/parse-query';
 import { lastLondonDay } from '$lib/london-date';
 import { loadExtraDates, missingDates } from './programme';
+import { load as filmPage } from '../../routes/film/[id]/+page';
 import { load as film } from '../../routes/film/[id]/+page.server';
 import { load as weekend } from '../../routes/this-weekend/+page.server';
 import { load as tonight } from '../../routes/tonight/+page.server';
@@ -36,14 +37,23 @@ describe('programme coverage', () => {
 		const fetch = vi.fn(async (url: string) => url.endsWith('/similar')
 			? new Response(null, { status: 503 })
 			: Response.json({ film: { id: 'one' }, screenings: [{ id: 'late' }] }));
-		const result = await film({ params: { id: 'one' }, fetch, setHeaders: vi.fn() } as never);
+		const params = { id: 'one' };
+		const data = await film({ params, fetch, setHeaders: vi.fn() } as never);
+		const result = await filmPage({ data, params, fetch } as never);
 		expect(fetch.mock.calls.filter(([url]) => url.endsWith('/films/one'))).toHaveLength(1);
 		expect(result).toMatchObject({ screenings: [{ id: 'late' }], similar: [] });
 	});
 
+	it.each([[400, 404], [404, 404], [429, 429], [503, 502]])('maps film API %i to %i', async (status, expected) => {
+		const fetch = vi.fn(async () => new Response(null, { status }));
+		await expect(film({ params: { id: 'one' }, fetch, setHeaders: vi.fn() } as never))
+			.rejects.toMatchObject({ status: expected });
+	});
+
 	it('only requests dates missing from the initial fortnight', () => {
 		const through = '2026-12-29';
-		expect(missingDates(through, null, null)).toBeNull();
+		expect(missingDates(through, '2026-12-16', null)).toBeNull();
+		expect(missingDates(through, '2026-12-17', null)).toEqual({ first: '2026-12-30', last: '2026-12-30' });
 		expect(missingDates(through, through, through)).toBeNull();
 		expect(missingDates(through, '2026-12-27', '2026-12-31')).toEqual({ first: '2026-12-30', last: '2026-12-31' });
 		expect(missingDates(through, '2027-01-01', null)).toEqual({ first: '2027-01-01', last: '2027-01-14' });

@@ -28,17 +28,21 @@
 	// matches the server's bucket for bucket — see `$lib/hydration-clock`.
 	const clock = hydrationSafeClock(data.renderedAt);
 
-	const range = $derived(missingDates(data.through, filters.dateFrom, filters.dateTo));
+	const range = $derived(missingDates(data.through, filters.dateFrom ?? clock.today, filters.dateTo));
 	let retry = $state(0);
 	const request = $derived(range && { ...range, retry });
 	type Request = NonNullable<typeof request>;
 	let result = $state.raw<{ request: Request; rows: typeof data.screenings | null } | null>(null);
 	const loading = $derived(request && result?.request !== request);
 	const failed = $derived(request && result?.request === request && result.rows === null);
-	const programme = $derived(
-		!request ? data.screenings : result?.request === request && result.rows
-			? [...data.screenings, ...result.rows] : []
-	);
+	const programme = $derived.by(() => {
+		// A cached page still has useful dates when we cross London midnight.
+		// Keep those visible while fetching the new last day. A reschedule may
+		// place a newer copy of the same screening in the extension.
+		if (!request || result?.request !== request || !result.rows) return data.screenings;
+		const updated = new Set(result.rows.map(row => row.id));
+		return [...data.screenings.filter(row => !updated.has(row.id)), ...result.rows];
+	});
 
 	$effect(() => {
 		const current = request;
@@ -278,9 +282,9 @@
 ])} />
 
 <div class="page-chrome">
-	{#if loading}
+	{#if loading && visibleDayGroups.length === 0}
 		<EmptyState title="Loading screenings…" />
-	{:else if failed}
+	{:else if failed && visibleDayGroups.length === 0}
 		<EmptyState title="Couldn’t load these dates" description="Try again or choose another date.">
 			<button type="button" class="clear-filters-btn" onclick={() => retry++}>Try again</button>
 		</EmptyState>
@@ -343,6 +347,11 @@
 					{/if}
 			</section>
 		{/each}
+		{#if failed}
+			<button type="button" class="clear-filters-btn" onclick={() => retry++}>Retry loading later dates</button>
+		{:else if loading}
+			<p role="status">Loading later dates…</p>
+		{/if}
 		{#if daysShown < dayGroups.length}
 			<button type="button" class="clear-filters-btn" onclick={() => daysShown += 2}>
 				Show more dates
